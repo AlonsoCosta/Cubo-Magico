@@ -1,6 +1,12 @@
 #include "cubo.hpp"
+#include "indice.hpp"
 #include "movimentos.hpp"
+#include "pdb.hpp"
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <random>
 #include <string>
@@ -189,15 +195,272 @@ void testarNotacao() {
     }
 }
 
+bool quinasValidas(const EstadoQuinas& q) {
+    std::array<bool, NUM_QUINAS> vista{};
+    int soma = 0;
+    for (int i = 0; i < NUM_QUINAS; ++i) {
+        if (q.cp[i] >= NUM_QUINAS || vista[q.cp[i]] || q.co[i] >= 3) {
+            return false;
+        }
+        vista[q.cp[i]] = true;
+        soma += q.co[i];
+    }
+    return soma % 3 == 0;
+}
+
+void testarIndice() {
+    // Resolvido sempre tem o mesmo índice (0), inclusive depois de voltar a ele.
+    const Cubo resolvido = cuboResolvido();
+    verificar(indiceQuinas(resolvido) == 0, "Indice do cubo resolvido e 0");
+    std::vector<int> seq;
+    std::string erro;
+    parsearSequencia("R U R' U' U R U' R'", seq, erro);
+    verificar(indiceQuinas(aplicarSequencia(resolvido, seq)) == indiceQuinas(resolvido),
+              "Voltar ao resolvido devolve o mesmo indice");
+    verificar(quinasDoIndice(0) == quinasDoCubo(resolvido),
+              "quinasDoIndice(0) e o estado resolvido das quinas");
+
+    // Extremos dos intervalos.
+    verificar(indicePermutacao({7, 6, 5, 4, 3, 2, 1, 0}) == NUM_PERMUTACOES_QUINAS - 1,
+              "Permutacao invertida tem o maior indice (40319)");
+    verificar(indiceQuinas(quinasDoIndice(NUM_ESTADOS_QUINAS - 1)) == NUM_ESTADOS_QUINAS - 1,
+              "Ultimo indice (88179839) faz ida e volta");
+
+    // Os 18 vizinhos do resolvido têm 18 índices distintos e diferentes de 0.
+    std::vector<uint32_t> vizinhos;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        vizinhos.push_back(indiceQuinas(aplicarMovimento(resolvido, m)));
+    }
+    std::sort(vizinhos.begin(), vizinhos.end());
+    const bool distintos = std::adjacent_find(vizinhos.begin(), vizinhos.end()) == vizinhos.end();
+    verificar(distintos && vizinhos.front() != 0,
+              "Os 18 vizinhos do resolvido tem 18 indices distintos (e != 0)");
+
+    // índice -> estado -> índice para milhares de valores aleatórios.
+    std::mt19937 rng(1234);
+    std::uniform_int_distribution<uint32_t> dist(0, NUM_ESTADOS_QUINAS - 1);
+    bool idaVoltaOk = true;
+    bool estadosValidos = true;
+    for (int i = 0; i < 10000; ++i) {
+        const uint32_t n = dist(rng);
+        const EstadoQuinas q = quinasDoIndice(n);
+        if (!quinasValidas(q)) {
+            estadosValidos = false;
+        }
+        if (indiceQuinas(q) != n) {
+            idaVoltaOk = false;
+        }
+    }
+    verificar(estadosValidos, "quinasDoIndice gera estados validos (10000 indices aleatorios)");
+    verificar(idaVoltaOk, "indice -> estado -> indice devolve o mesmo numero (10000 aleatorios)");
+
+    // estado -> índice -> estado para cubos embaralhados de verdade.
+    std::uniform_int_distribution<int> distMov(0, NUM_MOVIMENTOS - 1);
+    Cubo c = resolvido;
+    bool estadoIdaVoltaOk = true;
+    for (int i = 0; i < 5000; ++i) {
+        aplicarMovimentoEm(c, distMov(rng));
+        const uint32_t n = indiceQuinas(c);
+        if (n >= NUM_ESTADOS_QUINAS || quinasDoIndice(n) != quinasDoCubo(c)) {
+            estadoIdaVoltaOk = false;
+        }
+    }
+    verificar(estadoIdaVoltaOk, "estado -> indice -> estado devolve o mesmo estado (5000 embaralhados)");
+}
+
+void testarMovimentoQuinas() {
+    // Cada um dos 18 movimentos, a partir do resolvido, bate com o Cubo inteiro.
+    const Cubo resolvido = cuboResolvido();
+    bool vizinhosOk = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        if (aplicarMovimentoQuinas(quinasDoCubo(resolvido), m) !=
+            quinasDoCubo(aplicarMovimento(resolvido, m))) {
+            vizinhosOk = false;
+        }
+    }
+    verificar(vizinhosOk, "aplicarMovimentoQuinas bate com aplicarMovimento nos 18 vizinhos do resolvido");
+
+    // Uma sequência longa aplicada só nas quinas acompanha o Cubo inteiro.
+    std::mt19937 rng(99);
+    std::uniform_int_distribution<int> distMov(0, NUM_MOVIMENTOS - 1);
+    Cubo c = resolvido;
+    EstadoQuinas q = quinasDoCubo(resolvido);
+    bool sequenciaOk = true;
+    for (int i = 0; i < 5000; ++i) {
+        const int m = distMov(rng);
+        aplicarMovimentoEm(c, m);
+        q = aplicarMovimentoQuinas(q, m);
+        if (q != quinasDoCubo(c)) {
+            sequenciaOk = false;
+            break;
+        }
+    }
+    verificar(sequenciaOk, "5000 movimentos aleatorios so nas quinas acompanham o Cubo inteiro");
+
+    // Partindo de estados vindos de quinasDoIndice (como na geração da PDB):
+    // o índice do vizinho calculado só pelas quinas é o mesmo do Cubo inteiro,
+    // e aplicar o movimento inverso volta ao índice original.
+    std::uniform_int_distribution<uint32_t> distIndice(0, NUM_ESTADOS_QUINAS - 1);
+    bool indiceOk = true;
+    bool inversoOk = true;
+    for (int i = 0; i < 2000; ++i) {
+        const uint32_t n = distIndice(rng);
+        const EstadoQuinas origem = quinasDoIndice(n);
+        Cubo cubo = resolvido;
+        cubo.cp = origem.cp;
+        cubo.co = origem.co;
+        for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+            const EstadoQuinas viz = aplicarMovimentoQuinas(origem, m);
+            if (indiceQuinas(viz) != indiceQuinas(aplicarMovimento(cubo, m))) {
+                indiceOk = false;
+            }
+            if (indiceQuinas(aplicarMovimentoQuinas(viz, movimentoInverso(m))) != n) {
+                inversoOk = false;
+            }
+        }
+    }
+    verificar(indiceOk, "Indice do vizinho so pelas quinas = indice pelo Cubo inteiro (2000 x 18)");
+    verificar(inversoOk, "Movimento seguido do inverso, so nas quinas, volta ao mesmo indice (2000 x 18)");
+}
+
+void testarPdb(const char* argv0) {
+    TabelaQuinas tabela;
+    std::string erro;
+
+    // Arquivo ausente -> falha com mensagem pedindo "make pdb".
+    verificar(!tabela.carregar("/caminho/que/nao/existe/quinas.bin", erro) &&
+                  erro.find("make pdb") != std::string::npos,
+              "PDB ausente -> carregar() falha e pede \"make pdb\"");
+
+    // Arquivo com tamanho errado -> falha.
+    const std::string temporario = "/tmp/cubo_pdb_tamanho_errado.bin";
+    {
+        std::ofstream f(temporario, std::ios::binary | std::ios::trunc);
+        f << "abc";
+    }
+    erro.clear();
+    verificar(!tabela.carregar(temporario, erro) && erro.find("tamanho") != std::string::npos &&
+                  erro.find("make pdb") != std::string::npos,
+              "PDB com tamanho errado -> carregar() falha e pede \"make pdb\"");
+    std::remove(temporario.c_str());
+
+    // Tabela real (só se já foi gerada com make pdb).
+    const std::string caminho = caminhoPadraoTabelaQuinas(argv0);
+    std::ifstream existe(caminho, std::ios::binary);
+    if (!existe) {
+        std::cout << "[PULADO] Tabela real nao encontrada em " << caminho << " (rode make pdb)\n";
+        return;
+    }
+    existe.close();
+
+    const auto inicio = std::chrono::steady_clock::now();
+    const bool carregou = tabela.carregar(caminho, erro);
+    const double segundos = std::chrono::duration<double>(std::chrono::steady_clock::now() - inicio).count();
+    verificar(carregou, "Carrega a tabela real de " + caminho);
+    if (!carregou) {
+        return;
+    }
+    verificar(segundos < 1.0, "Carregar a tabela leva menos de 1 s (" + std::to_string(segundos) + " s)");
+
+    const Cubo resolvido = cuboResolvido();
+    verificar(tabela.distancia(resolvido) == 0, "Heuristica do resolvido e 0");
+
+    bool vizinhosOk = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        if (tabela.distancia(aplicarMovimento(resolvido, m)) != 1) {
+            vizinhosOk = false;
+        }
+    }
+    verificar(vizinhosOk, "Heuristica dos 18 vizinhos do resolvido e 1");
+
+    // Admissível e consistente: após k movimentos, h <= k; e um movimento
+    // muda h em no máximo 1.
+    std::mt19937 rng(7);
+    std::uniform_int_distribution<int> distMov(0, NUM_MOVIMENTOS - 1);
+    Cubo c = resolvido;
+    bool admissivel = true;
+    bool consistente = true;
+    int hAnterior = 0;
+    for (int k = 1; k <= 30; ++k) {
+        aplicarMovimentoEm(c, distMov(rng));
+        const int h = tabela.distancia(c);
+        if (h > k || h > 11) {
+            admissivel = false;
+        }
+        if (h - hAnterior > 1 || hAnterior - h > 1) {
+            consistente = false;
+        }
+        hAnterior = h;
+    }
+    verificar(admissivel, "Heuristica nunca passa do numero de movimentos aplicados (30 movimentos)");
+    verificar(consistente, "Um movimento muda a heuristica em no maximo 1");
+}
+
+void testarDistribuicaoPdb(const char* argv0) {
+    const std::string caminho = caminhoPadraoTabelaQuinas(argv0);
+    TabelaQuinas tabela;
+    std::string erro;
+    if (!tabela.carregar(caminho, erro)) {
+        std::cout << "[PULADO] Distribuicao da PDB: " << erro << "\n";
+        return;
+    }
+
+    std::array<uint64_t, 256> contagem{};
+    for (uint32_t n = 0; n < NUM_ESTADOS_QUINAS; ++n) {
+        ++contagem[tabela.distancia(n)];
+    }
+
+    bool ok = true;
+    for (int d = 0; d < 256; ++d) {
+        const uint64_t esperado =
+            d <= PROFUNDIDADE_MAXIMA_QUINAS ? DISTRIBUICAO_ESPERADA_QUINAS[d] : 0;
+        if (contagem[d] != esperado) {
+            ok = false;
+            std::cerr << "        profundidade " << d << ": " << contagem[d]
+                      << " estados, esperado " << esperado << "\n";
+        }
+    }
+    verificar(contagem[255] == 0, "Arquivo da PDB nao tem entradas 255 (todas visitadas)");
+    verificar(ok, "Distribuicao do arquivo da PDB confere com a tabela da issue #4");
+}
+
+void testarIndiceCompleto() {
+    std::cout << "Testando todos os " << NUM_ESTADOS_QUINAS << " indices...\n";
+    const auto inicio = std::chrono::steady_clock::now();
+    bool ok = true;
+    uint32_t primeiraFalha = 0;
+    for (uint32_t n = 0; n < NUM_ESTADOS_QUINAS; ++n) {
+        const EstadoQuinas q = quinasDoIndice(n);
+        if (indiceQuinas(q) != n || !quinasValidas(q)) {
+            ok = false;
+            primeiraFalha = n;
+            break;
+        }
+    }
+    const double segundos = std::chrono::duration<double>(std::chrono::steady_clock::now() - inicio).count();
+    std::cout << "Tempo: " << segundos << " s\n";
+    verificar(ok, ok ? "indice -> estado -> indice para TODOS os n de 0 a 88179839"
+                     : "indice -> estado -> indice falhou em n = " + std::to_string(primeiraFalha));
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool completo = argc > 1 && std::string(argv[1]) == "--completo";
+
     testarEstadoBasico();
     testarOrdemFaces();
     testarInversos();
     testarSequenciasConhecidas();
     testarMilMovimentosAleatorios();
     testarNotacao();
+    testarIndice();
+    testarMovimentoQuinas();
+    testarPdb(argv[0]);
+    if (completo) {
+        testarIndiceCompleto();
+        testarDistribuicaoPdb(argv[0]);
+    }
 
     std::cout << "\nResumo: " << (totalTestes - totalFalhas) << "/" << totalTestes
               << " testes passaram.\n";

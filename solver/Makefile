@@ -16,7 +16,7 @@ TEST_OBJ := $(BUILD_DIR)/$(TEST_MAIN:.cpp=.o)
 
 DEPS := $(CORE_OBJS:.o=.d) $(SOLVER_OBJ:.o=.d) $(PDB_OBJ:.o=.d) $(TEST_OBJ:.o=.d)
 
-.PHONY: all pdb test clean
+.PHONY: all pdb test test-completo clean
 
 all: solver
 
@@ -30,10 +30,13 @@ testes: $(CORE_OBJS) $(TEST_OBJ)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
 pdb: gerar_pdb
-	./gerar_pdb
+	./gerar_pdb ../data/quinas.bin
 
 test: testes
 	./testes
+
+test-completo: testes
+	./testes --completo
 
 $(BUILD_DIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
