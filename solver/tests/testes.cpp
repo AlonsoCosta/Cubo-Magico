@@ -1,9 +1,12 @@
 #include "cubo.hpp"
 #include "indice.hpp"
 #include "movimentos.hpp"
+#include "pdb.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <random>
 #include <string>
@@ -320,6 +323,79 @@ void testarMovimentoQuinas() {
     verificar(inversoOk, "Movimento seguido do inverso, so nas quinas, volta ao mesmo indice (2000 x 18)");
 }
 
+void testarPdb(const char* argv0) {
+    TabelaQuinas tabela;
+    std::string erro;
+
+    // Arquivo ausente -> falha com mensagem pedindo "make pdb".
+    verificar(!tabela.carregar("/caminho/que/nao/existe/quinas.bin", erro) &&
+                  erro.find("make pdb") != std::string::npos,
+              "PDB ausente -> carregar() falha e pede \"make pdb\"");
+
+    // Arquivo com tamanho errado -> falha.
+    const std::string temporario = "/tmp/cubo_pdb_tamanho_errado.bin";
+    {
+        std::ofstream f(temporario, std::ios::binary | std::ios::trunc);
+        f << "abc";
+    }
+    erro.clear();
+    verificar(!tabela.carregar(temporario, erro) && erro.find("tamanho") != std::string::npos &&
+                  erro.find("make pdb") != std::string::npos,
+              "PDB com tamanho errado -> carregar() falha e pede \"make pdb\"");
+    std::remove(temporario.c_str());
+
+    // Tabela real (só se já foi gerada com make pdb).
+    const std::string caminho = caminhoPadraoTabelaQuinas(argv0);
+    std::ifstream existe(caminho, std::ios::binary);
+    if (!existe) {
+        std::cout << "[PULADO] Tabela real nao encontrada em " << caminho << " (rode make pdb)\n";
+        return;
+    }
+    existe.close();
+
+    const auto inicio = std::chrono::steady_clock::now();
+    const bool carregou = tabela.carregar(caminho, erro);
+    const double segundos = std::chrono::duration<double>(std::chrono::steady_clock::now() - inicio).count();
+    verificar(carregou, "Carrega a tabela real de " + caminho);
+    if (!carregou) {
+        return;
+    }
+    verificar(segundos < 1.0, "Carregar a tabela leva menos de 1 s (" + std::to_string(segundos) + " s)");
+
+    const Cubo resolvido = cuboResolvido();
+    verificar(tabela.distancia(resolvido) == 0, "Heuristica do resolvido e 0");
+
+    bool vizinhosOk = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        if (tabela.distancia(aplicarMovimento(resolvido, m)) != 1) {
+            vizinhosOk = false;
+        }
+    }
+    verificar(vizinhosOk, "Heuristica dos 18 vizinhos do resolvido e 1");
+
+    // Admissível e consistente: após k movimentos, h <= k; e um movimento
+    // muda h em no máximo 1.
+    std::mt19937 rng(7);
+    std::uniform_int_distribution<int> distMov(0, NUM_MOVIMENTOS - 1);
+    Cubo c = resolvido;
+    bool admissivel = true;
+    bool consistente = true;
+    int hAnterior = 0;
+    for (int k = 1; k <= 30; ++k) {
+        aplicarMovimentoEm(c, distMov(rng));
+        const int h = tabela.distancia(c);
+        if (h > k || h > 11) {
+            admissivel = false;
+        }
+        if (h - hAnterior > 1 || hAnterior - h > 1) {
+            consistente = false;
+        }
+        hAnterior = h;
+    }
+    verificar(admissivel, "Heuristica nunca passa do numero de movimentos aplicados (30 movimentos)");
+    verificar(consistente, "Um movimento muda a heuristica em no maximo 1");
+}
+
 void testarIndiceCompleto() {
     std::cout << "Testando todos os " << NUM_ESTADOS_QUINAS << " indices...\n";
     const auto inicio = std::chrono::steady_clock::now();
@@ -352,6 +428,7 @@ int main(int argc, char** argv) {
     testarNotacao();
     testarIndice();
     testarMovimentoQuinas();
+    testarPdb(argv[0]);
     if (completo) {
         testarIndiceCompleto();
     }
