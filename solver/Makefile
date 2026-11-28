@@ -30,7 +30,7 @@ testes: $(CORE_OBJS) $(TEST_OBJ)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
 pdb: gerar_pdb
-	./gerar_pdb
+	./gerar_pdb ../data/quinas.bin
 
 test: testes
 	./testes
