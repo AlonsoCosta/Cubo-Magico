@@ -1,6 +1,9 @@
 #include "cubo.hpp"
+#include "indice.hpp"
 #include "movimentos.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <random>
 #include <string>
@@ -189,15 +192,113 @@ void testarNotacao() {
     }
 }
 
+bool quinasValidas(const EstadoQuinas& q) {
+    std::array<bool, NUM_QUINAS> vista{};
+    int soma = 0;
+    for (int i = 0; i < NUM_QUINAS; ++i) {
+        if (q.cp[i] >= NUM_QUINAS || vista[q.cp[i]] || q.co[i] >= 3) {
+            return false;
+        }
+        vista[q.cp[i]] = true;
+        soma += q.co[i];
+    }
+    return soma % 3 == 0;
+}
+
+void testarIndice() {
+    // Resolvido sempre tem o mesmo índice (0), inclusive depois de voltar a ele.
+    const Cubo resolvido = cuboResolvido();
+    verificar(indiceQuinas(resolvido) == 0, "Indice do cubo resolvido e 0");
+    std::vector<int> seq;
+    std::string erro;
+    parsearSequencia("R U R' U' U R U' R'", seq, erro);
+    verificar(indiceQuinas(aplicarSequencia(resolvido, seq)) == indiceQuinas(resolvido),
+              "Voltar ao resolvido devolve o mesmo indice");
+    verificar(quinasDoIndice(0) == quinasDoCubo(resolvido),
+              "quinasDoIndice(0) e o estado resolvido das quinas");
+
+    // Extremos dos intervalos.
+    verificar(indicePermutacao({7, 6, 5, 4, 3, 2, 1, 0}) == NUM_PERMUTACOES_QUINAS - 1,
+              "Permutacao invertida tem o maior indice (40319)");
+    verificar(indiceQuinas(quinasDoIndice(NUM_ESTADOS_QUINAS - 1)) == NUM_ESTADOS_QUINAS - 1,
+              "Ultimo indice (88179839) faz ida e volta");
+
+    // Os 18 vizinhos do resolvido têm 18 índices distintos e diferentes de 0.
+    std::vector<uint32_t> vizinhos;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        vizinhos.push_back(indiceQuinas(aplicarMovimento(resolvido, m)));
+    }
+    std::sort(vizinhos.begin(), vizinhos.end());
+    const bool distintos = std::adjacent_find(vizinhos.begin(), vizinhos.end()) == vizinhos.end();
+    verificar(distintos && vizinhos.front() != 0,
+              "Os 18 vizinhos do resolvido tem 18 indices distintos (e != 0)");
+
+    // índice -> estado -> índice para milhares de valores aleatórios.
+    std::mt19937 rng(1234);
+    std::uniform_int_distribution<uint32_t> dist(0, NUM_ESTADOS_QUINAS - 1);
+    bool idaVoltaOk = true;
+    bool estadosValidos = true;
+    for (int i = 0; i < 10000; ++i) {
+        const uint32_t n = dist(rng);
+        const EstadoQuinas q = quinasDoIndice(n);
+        if (!quinasValidas(q)) {
+            estadosValidos = false;
+        }
+        if (indiceQuinas(q) != n) {
+            idaVoltaOk = false;
+        }
+    }
+    verificar(estadosValidos, "quinasDoIndice gera estados validos (10000 indices aleatorios)");
+    verificar(idaVoltaOk, "indice -> estado -> indice devolve o mesmo numero (10000 aleatorios)");
+
+    // estado -> índice -> estado para cubos embaralhados de verdade.
+    std::uniform_int_distribution<int> distMov(0, NUM_MOVIMENTOS - 1);
+    Cubo c = resolvido;
+    bool estadoIdaVoltaOk = true;
+    for (int i = 0; i < 5000; ++i) {
+        aplicarMovimentoEm(c, distMov(rng));
+        const uint32_t n = indiceQuinas(c);
+        if (n >= NUM_ESTADOS_QUINAS || quinasDoIndice(n) != quinasDoCubo(c)) {
+            estadoIdaVoltaOk = false;
+        }
+    }
+    verificar(estadoIdaVoltaOk, "estado -> indice -> estado devolve o mesmo estado (5000 embaralhados)");
+}
+
+void testarIndiceCompleto() {
+    std::cout << "Testando todos os " << NUM_ESTADOS_QUINAS << " indices...\n";
+    const auto inicio = std::chrono::steady_clock::now();
+    bool ok = true;
+    uint32_t primeiraFalha = 0;
+    for (uint32_t n = 0; n < NUM_ESTADOS_QUINAS; ++n) {
+        const EstadoQuinas q = quinasDoIndice(n);
+        if (indiceQuinas(q) != n || !quinasValidas(q)) {
+            ok = false;
+            primeiraFalha = n;
+            break;
+        }
+    }
+    const double segundos = std::chrono::duration<double>(std::chrono::steady_clock::now() - inicio).count();
+    std::cout << "Tempo: " << segundos << " s\n";
+    verificar(ok, ok ? "indice -> estado -> indice para TODOS os n de 0 a 88179839"
+                     : "indice -> estado -> indice falhou em n = " + std::to_string(primeiraFalha));
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool completo = argc > 1 && std::string(argv[1]) == "--completo";
+
     testarEstadoBasico();
     testarOrdemFaces();
     testarInversos();
     testarSequenciasConhecidas();
     testarMilMovimentosAleatorios();
     testarNotacao();
+    testarIndice();
+    if (completo) {
+        testarIndiceCompleto();
+    }
 
     std::cout << "\nResumo: " << (totalTestes - totalFalhas) << "/" << totalTestes
               << " testes passaram.\n";
