@@ -1,4 +1,5 @@
 #include "cubo.hpp"
+#include "ida_star.hpp"
 #include "indice.hpp"
 #include "movimentos.hpp"
 #include "pdb.hpp"
@@ -443,6 +444,138 @@ void testarIndiceCompleto() {
                      : "indice -> estado -> indice falhou em n = " + std::to_string(primeiraFalha));
 }
 
+// ---------------------------------------------------------------------------
+// #5: poda e IDA*
+// ---------------------------------------------------------------------------
+
+void testarPoda() {
+    // Pares (anterior, movimento) permitidos: depois de U/R/F sobram 15
+    // movimentos, depois de D/L/B sobram 12 -> 9*15 + 9*12 = 243.
+    int permitidos = 0;
+    for (int a = 0; a < NUM_MOVIMENTOS; ++a) {
+        for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+            permitidos += movimentoPermitido(a, m) ? 1 : 0;
+        }
+    }
+    verificar(permitidos == 243, "Poda: 243 pares de movimentos permitidos (" +
+                                     std::to_string(permitidos) + ")");
+
+    bool primeiroLivre = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        primeiroLivre = primeiroLivre && movimentoPermitido(-1, m);
+    }
+    verificar(primeiroLivre, "Poda: qualquer movimento e permitido no inicio do caminho");
+
+    verificar(!movimentoPermitido(MOV_R, MOV_R_LINHA) && !movimentoPermitido(MOV_R, MOV_R2),
+              "Poda: mesma face duas vezes seguidas e proibida (R R', R R2)");
+    verificar(movimentoPermitido(MOV_R, MOV_L) && !movimentoPermitido(MOV_L, MOV_R),
+              "Poda: faces opostas so numa ordem (R L permitido, L R proibido)");
+}
+
+// Embaralhamento aleatório de k movimentos sem a mesma face seguida, para que
+// k não seja "falso" (ex.: R R' tem 2 movimentos mas não embaralha nada).
+std::vector<int> embaralhamentoAleatorio(std::mt19937& rng, int k) {
+    std::uniform_int_distribution<int> dist(0, NUM_MOVIMENTOS - 1);
+    std::vector<int> seq;
+    while (static_cast<int>(seq.size()) < k) {
+        const int m = dist(rng);
+        if (seq.empty() || faceDoMovimento(seq.back()) != faceDoMovimento(m)) {
+            seq.push_back(m);
+        }
+    }
+    return seq;
+}
+
+void testarForcaBruta() {
+    // A força bruta não precisa da tabela: dá para testá-la sempre.
+    const ResultadoBusca vazio = resolverForcaBruta(cuboResolvido(), 3);
+    verificar(vazio.encontrou && vazio.solucao.empty(), "Forca bruta: cubo resolvido -> solucao vazia");
+
+    std::vector<int> seq;
+    std::string erro;
+    parsearSequencia("R U F", seq, erro);
+    const Cubo c = aplicarSequencia(cuboResolvido(), seq);
+    const ResultadoBusca r = resolverForcaBruta(c, 4);
+    verificar(r.encontrou && r.solucao.size() == 3 && aplicarSequencia(c, r.solucao).estaResolvido(),
+              "Forca bruta: \"R U F\" -> solucao de 3 movimentos que resolve");
+}
+
+void testarIdaStar(const char* argv0) {
+    TabelaQuinas tabela;
+    std::string erro;
+    if (!tabela.carregar(caminhoPadraoTabelaQuinas(argv0), erro)) {
+        std::cout << "[PULADO] Testes do IDA*: " << erro << "\n";
+        return;
+    }
+
+    // Cubo resolvido -> solução vazia.
+    const ResultadoBusca vazio = resolverIdaStar(cuboResolvido(), tabela);
+    verificar(vazio.encontrou && vazio.solucao.empty(), "IDA*: cubo resolvido -> solucao vazia");
+
+    // Cada um dos 18 embaralhamentos de 1 movimento -> exatamente o inverso.
+    bool umMovimentoOk = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        const ResultadoBusca r = resolverIdaStar(aplicarMovimento(cuboResolvido(), m), tabela);
+        if (!r.encontrou || r.solucao.size() != 1 || r.solucao[0] != movimentoInverso(m)) {
+            umMovimentoOk = false;
+            std::cerr << "        " << movimentoParaTexto(m) << " -> \""
+                      << sequenciaParaTexto(r.solucao) << "\"\n";
+        }
+    }
+    verificar(umMovimentoOk, "IDA*: os 18 embaralhamentos de 1 movimento -> exatamente o inverso");
+
+    // Embaralhamentos aleatórios de k movimentos.
+    std::mt19937 rng(2026);
+    bool resolve = true;          // embaralhamento + solução = resolvido
+    bool noMaximoK = true;        // |solução| <= k
+    bool igualForcaBruta = true;  // k <= 5: |solução| = |força bruta|
+    bool variantesIguais = true;  // sem poda / desfazendo dão o mesmo tamanho
+    int casos = 0;
+    for (int k = 1; k <= 9; ++k) {
+        for (int rep = 0; rep < 6; ++rep) {
+            ++casos;
+            const std::vector<int> embaralhamento = embaralhamentoAleatorio(rng, k);
+            const Cubo cubo = aplicarSequencia(cuboResolvido(), embaralhamento);
+            const ResultadoBusca r = resolverIdaStar(cubo, tabela);
+
+            if (!r.encontrou || !aplicarSequencia(cubo, r.solucao).estaResolvido()) {
+                resolve = false;
+                std::cerr << "        nao resolveu \"" << sequenciaParaTexto(embaralhamento) << "\"\n";
+            }
+            if (static_cast<int>(r.solucao.size()) > k) {
+                noMaximoK = false;
+            }
+            if (k <= 5) {
+                const ResultadoBusca gabarito = resolverForcaBruta(cubo, k);
+                if (!gabarito.encontrou || gabarito.solucao.size() != r.solucao.size()) {
+                    igualForcaBruta = false;
+                    std::cerr << "        \"" << sequenciaParaTexto(embaralhamento) << "\": IDA* "
+                              << r.solucao.size() << ", forca bruta " << gabarito.solucao.size()
+                              << "\n";
+                }
+            }
+            if (k <= 6) {
+                OpcoesBusca semPoda;
+                semPoda.podarRedundantes = false;
+                OpcoesBusca desfazendo;
+                desfazendo.copiarEstado = false;
+                const ResultadoBusca a = resolverIdaStar(cubo, tabela, semPoda);
+                const ResultadoBusca b = resolverIdaStar(cubo, tabela, desfazendo);
+                if (a.solucao.size() != r.solucao.size() || b.solucao != r.solucao ||
+                    !aplicarSequencia(cubo, a.solucao).estaResolvido()) {
+                    variantesIguais = false;
+                }
+            }
+        }
+    }
+    const std::string n = std::to_string(casos);
+    verificar(resolve, "IDA*: embaralhamento + solucao -> cubo resolvido (" + n + " casos, k = 1..9)");
+    verificar(noMaximoK, "IDA*: embaralhamento de k movimentos -> solucao com no maximo k");
+    verificar(igualForcaBruta, "IDA*: para k <= 5, tamanho da solucao = tamanho da forca bruta");
+    verificar(variantesIguais,
+              "IDA*: sem poda e aplicando/desfazendo acham solucao do mesmo tamanho (k <= 6)");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -457,6 +590,9 @@ int main(int argc, char** argv) {
     testarIndice();
     testarMovimentoQuinas();
     testarPdb(argv[0]);
+    testarPoda();
+    testarForcaBruta();
+    testarIdaStar(argv[0]);
     if (completo) {
         testarIndiceCompleto();
         testarDistribuicaoPdb(argv[0]);
