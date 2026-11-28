@@ -4,6 +4,7 @@
 #include "cubo.hpp"
 #include "indice.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -15,6 +16,13 @@
 // nunca passa da distância real: é uma heurística admissível para a busca (#5).
 
 constexpr int CODIGO_ERRO_PDB = 2;  // CONTRATO.md, seção 4.3
+
+// Quantos estados das quinas existem em cada profundidade (0..11), segundo a
+// issue #4 (Korf, 1997). Usado para validar a geração e o arquivo carregado.
+constexpr int PROFUNDIDADE_MAXIMA_QUINAS = 11;
+constexpr std::array<uint64_t, PROFUNDIDADE_MAXIMA_QUINAS + 1> DISTRIBUICAO_ESPERADA_QUINAS = {
+    1, 18, 243, 2874, 28000, 205416, 1168516, 5402628, 20776176, 45391616, 15139616, 64736
+};
 
 class TabelaQuinas {
 public:

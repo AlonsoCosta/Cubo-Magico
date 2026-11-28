@@ -16,6 +16,7 @@
 
 #include "indice.hpp"
 #include "movimentos.hpp"
+#include "pdb.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -92,6 +93,23 @@ int main(int argc, char** argv) {
                      "orientacao em quinasDoIndice.\n";
         return 1;
     }
+
+    // Confere a distribuição com a esperada (issue #4).
+    bool distribuicaoOk = estadosPorProfundidade.size() == DISTRIBUICAO_ESPERADA_QUINAS.size();
+    for (std::size_t d = 0; d < estadosPorProfundidade.size(); ++d) {
+        const uint64_t esperado = d < DISTRIBUICAO_ESPERADA_QUINAS.size() ? DISTRIBUICAO_ESPERADA_QUINAS[d] : 0;
+        if (estadosPorProfundidade[d] != esperado) {
+            distribuicaoOk = false;
+            std::cerr << "ERRO: profundidade " << d << " tem " << estadosPorProfundidade[d]
+                      << " estados, esperado " << esperado << ".\n";
+        }
+    }
+    if (!distribuicaoOk) {
+        std::cerr << "Distribuicao diferente da esperada. Profundidade 1 != 18 indica problema nos "
+                     "movimentos (#3) ou indice com colisao. Tabela NAO foi salva.\n";
+        return 1;
+    }
+    std::cout << "Distribuicao confere com a esperada (issue #4).\n";
 
     const std::filesystem::path saida(caminho);
     if (saida.has_parent_path()) {

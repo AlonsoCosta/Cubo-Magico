@@ -396,6 +396,34 @@ void testarPdb(const char* argv0) {
     verificar(consistente, "Um movimento muda a heuristica em no maximo 1");
 }
 
+void testarDistribuicaoPdb(const char* argv0) {
+    const std::string caminho = caminhoPadraoTabelaQuinas(argv0);
+    TabelaQuinas tabela;
+    std::string erro;
+    if (!tabela.carregar(caminho, erro)) {
+        std::cout << "[PULADO] Distribuicao da PDB: " << erro << "\n";
+        return;
+    }
+
+    std::array<uint64_t, 256> contagem{};
+    for (uint32_t n = 0; n < NUM_ESTADOS_QUINAS; ++n) {
+        ++contagem[tabela.distancia(n)];
+    }
+
+    bool ok = true;
+    for (int d = 0; d < 256; ++d) {
+        const uint64_t esperado =
+            d <= PROFUNDIDADE_MAXIMA_QUINAS ? DISTRIBUICAO_ESPERADA_QUINAS[d] : 0;
+        if (contagem[d] != esperado) {
+            ok = false;
+            std::cerr << "        profundidade " << d << ": " << contagem[d]
+                      << " estados, esperado " << esperado << "\n";
+        }
+    }
+    verificar(contagem[255] == 0, "Arquivo da PDB nao tem entradas 255 (todas visitadas)");
+    verificar(ok, "Distribuicao do arquivo da PDB confere com a tabela da issue #4");
+}
+
 void testarIndiceCompleto() {
     std::cout << "Testando todos os " << NUM_ESTADOS_QUINAS << " indices...\n";
     const auto inicio = std::chrono::steady_clock::now();
@@ -431,6 +459,7 @@ int main(int argc, char** argv) {
     testarPdb(argv[0]);
     if (completo) {
         testarIndiceCompleto();
+        testarDistribuicaoPdb(argv[0]);
     }
 
     std::cout << "\nResumo: " << (totalTestes - totalFalhas) << "/" << totalTestes
