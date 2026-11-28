@@ -33,6 +33,12 @@ struct EstadoQuinas {
 
 EstadoQuinas quinasDoCubo(const Cubo& cubo);
 
+// Aplica um movimento (0..17) apenas nas quinas, sem montar um Cubo inteiro.
+// Usa as mesmas tabelas de movimentos.hpp (semântica "pull"), ignorando ep/eo:
+//   novo.cp[i] = atual.cp[tabela.cp[i]]
+//   novo.co[i] = (atual.co[tabela.cp[i]] + tabela.co[i]) % 3
+EstadoQuinas aplicarMovimentoQuinas(const EstadoQuinas& quinas, int movimento);
+
 // Permutação <-> número (0..40.319).
 uint32_t indicePermutacao(const std::array<uint8_t, NUM_QUINAS>& cp);
 std::array<uint8_t, NUM_QUINAS> permutacaoDoIndice(uint32_t indice);

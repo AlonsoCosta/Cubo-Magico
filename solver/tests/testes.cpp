@@ -265,6 +265,61 @@ void testarIndice() {
     verificar(estadoIdaVoltaOk, "estado -> indice -> estado devolve o mesmo estado (5000 embaralhados)");
 }
 
+void testarMovimentoQuinas() {
+    // Cada um dos 18 movimentos, a partir do resolvido, bate com o Cubo inteiro.
+    const Cubo resolvido = cuboResolvido();
+    bool vizinhosOk = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        if (aplicarMovimentoQuinas(quinasDoCubo(resolvido), m) !=
+            quinasDoCubo(aplicarMovimento(resolvido, m))) {
+            vizinhosOk = false;
+        }
+    }
+    verificar(vizinhosOk, "aplicarMovimentoQuinas bate com aplicarMovimento nos 18 vizinhos do resolvido");
+
+    // Uma sequência longa aplicada só nas quinas acompanha o Cubo inteiro.
+    std::mt19937 rng(99);
+    std::uniform_int_distribution<int> distMov(0, NUM_MOVIMENTOS - 1);
+    Cubo c = resolvido;
+    EstadoQuinas q = quinasDoCubo(resolvido);
+    bool sequenciaOk = true;
+    for (int i = 0; i < 5000; ++i) {
+        const int m = distMov(rng);
+        aplicarMovimentoEm(c, m);
+        q = aplicarMovimentoQuinas(q, m);
+        if (q != quinasDoCubo(c)) {
+            sequenciaOk = false;
+            break;
+        }
+    }
+    verificar(sequenciaOk, "5000 movimentos aleatorios so nas quinas acompanham o Cubo inteiro");
+
+    // Partindo de estados vindos de quinasDoIndice (como na geração da PDB):
+    // o índice do vizinho calculado só pelas quinas é o mesmo do Cubo inteiro,
+    // e aplicar o movimento inverso volta ao índice original.
+    std::uniform_int_distribution<uint32_t> distIndice(0, NUM_ESTADOS_QUINAS - 1);
+    bool indiceOk = true;
+    bool inversoOk = true;
+    for (int i = 0; i < 2000; ++i) {
+        const uint32_t n = distIndice(rng);
+        const EstadoQuinas origem = quinasDoIndice(n);
+        Cubo cubo = resolvido;
+        cubo.cp = origem.cp;
+        cubo.co = origem.co;
+        for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+            const EstadoQuinas viz = aplicarMovimentoQuinas(origem, m);
+            if (indiceQuinas(viz) != indiceQuinas(aplicarMovimento(cubo, m))) {
+                indiceOk = false;
+            }
+            if (indiceQuinas(aplicarMovimentoQuinas(viz, movimentoInverso(m))) != n) {
+                inversoOk = false;
+            }
+        }
+    }
+    verificar(indiceOk, "Indice do vizinho so pelas quinas = indice pelo Cubo inteiro (2000 x 18)");
+    verificar(inversoOk, "Movimento seguido do inverso, so nas quinas, volta ao mesmo indice (2000 x 18)");
+}
+
 void testarIndiceCompleto() {
     std::cout << "Testando todos os " << NUM_ESTADOS_QUINAS << " indices...\n";
     const auto inicio = std::chrono::steady_clock::now();
@@ -296,6 +351,7 @@ int main(int argc, char** argv) {
     testarMilMovimentosAleatorios();
     testarNotacao();
     testarIndice();
+    testarMovimentoQuinas();
     if (completo) {
         testarIndiceCompleto();
     }

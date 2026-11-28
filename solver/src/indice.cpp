@@ -1,4 +1,5 @@
 #include "indice.hpp"
+#include "movimentos.hpp"
 
 bool EstadoQuinas::operator==(const EstadoQuinas& outro) const {
     return cp == outro.cp && co == outro.co;
@@ -10,6 +11,29 @@ bool EstadoQuinas::operator!=(const EstadoQuinas& outro) const {
 
 EstadoQuinas quinasDoCubo(const Cubo& cubo) {
     return EstadoQuinas{cubo.cp, cubo.co};
+}
+
+// ---------------------------------------------------------------------------
+// Movimento só nas quinas
+//
+// Um movimento nunca mistura quinas com arestas: as tabelas de movimentos.hpp
+// já guardam as duas partes separadas. Por isso, para a pattern database basta
+// aplicar a parte das quinas (8 posições) e ignorar as 12 arestas, sem copiar
+// nem atualizar um Cubo inteiro a cada vizinho gerado.
+// ---------------------------------------------------------------------------
+EstadoQuinas aplicarMovimentoQuinas(const EstadoQuinas& quinas, int movimento) {
+    const TabelaMovimento& tab = tabelaMovimento(movimento);
+    EstadoQuinas novo{};
+    for (int i = 0; i < NUM_QUINAS; ++i) {
+        const uint8_t origem = tab.cp[i];
+        novo.cp[i] = quinas.cp[origem];
+        uint8_t ori = static_cast<uint8_t>(quinas.co[origem] + tab.co[i]);
+        if (ori >= 3) {
+            ori = static_cast<uint8_t>(ori - 3);
+        }
+        novo.co[i] = ori;
+    }
+    return novo;
 }
 
 // ---------------------------------------------------------------------------
