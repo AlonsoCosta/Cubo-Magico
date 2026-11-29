@@ -51,8 +51,12 @@ def criar_cena() -> canvas:
     """Inicializa a cena 3D com câmera diagonal exibindo as faces U, F e R."""
     scene = canvas(
         title="<b style='font-size:1.4em'>Cubo Mágico 3×3×3</b>",
-        width=1900,
-        height=900,
+        width=800,
+        height=600,
+
+
+
+
         background=color.gray(0.12),
         fov=0.6,          # campo de visão menor → menos distorção perspectiva
     )
@@ -91,15 +95,27 @@ def criar_cubinho(x: int, y: int, z: int) -> compound:
 
 PASSOS_POR_GIRO = 15
 
-# Cada eixo aponta para fora da face; pela regra da mão direita no VPython,
-# o giro horário de 90° (visto de fora) corresponde sempre a -pi / 2.
+# Rotação de faces do cubo — VPython ``rotate`` segue a regra da mão direita.
+#
+# Convenção: o eixo de rotação é **sempre** o eixo positivo do plano
+# (+x, +y ou +z). O sinal do ângulo base (±π/2) é o que diferencia
+# faces opostas:
+#
+#   • R, U, F  →  giro horário visto de fora  →  ângulo base  -π/2
+#   • L, D, B  →  giro horário visto de fora  →  ângulo base  +π/2
+#
+# Isso porque L/D/B são vistas "do lado negativo" do eixo; pela regra
+# da mão direita, o sentido horário se inverte quando o observador
+# está do lado oposto.
+#
+# Formato: face → (nome_do_eixo, coordenada_da_camada, vetor_eixo, sinal_base)
 MOVIMENTOS = {
-    "R": ("x", 1, vector(1, 0, 0)),
-    "L": ("x", -1, vector(-1, 0, 0)),
-    "U": ("y", 1, vector(0, 1, 0)),
-    "D": ("y", -1, vector(0, -1, 0)),
-    "F": ("z", 1, vector(0, 0, 1)),
-    "B": ("z", -1, vector(0, 0, -1)),
+    "R": ("x",  1, vector(1, 0, 0), -1),
+    "L": ("x", -1, vector(1, 0, 0), +1),
+    "U": ("y",  1, vector(0, 1, 0), -1),
+    "D": ("y", -1, vector(0, 1, 0), +1),
+    "F": ("z",  1, vector(0, 0, 1), -1),
+    "B": ("z", -1, vector(0, 0, 1), +1),
 }
 
 _MODIFICADORES = {
@@ -131,9 +147,9 @@ def parse_movimento(movimento: str) -> tuple[str, int, vector, float, int]:
     if not mov or mov[0] not in MOVIMENTOS or mov[1:] not in _MODIFICADORES:
         raise ValueError(f"Movimento inválido: {movimento!r}")
 
-    eixo_nome, coordenada, eixo_vec = MOVIMENTOS[mov[0]]
+    eixo_nome, coordenada, eixo_vec, sinal_base = MOVIMENTOS[mov[0]]
     multiplicador, num_passos = _MODIFICADORES[mov[1:]]
-    angulo_total = multiplicador * (-pi / 2)
+    angulo_total = multiplicador * sinal_base * (pi / 2)
     return eixo_nome, coordenada, eixo_vec, angulo_total, num_passos
 
 

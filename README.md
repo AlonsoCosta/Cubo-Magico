@@ -114,6 +114,56 @@ python visual/app.py
 
 ---
 
+## Roteiro de Demonstração
+
+Este roteiro prova que o projeto funciona de ponta a ponta, dos testes automatizados até a animação 3D.
+
+### 1. Testes automatizados (prova que o grupo testou)
+
+```bash
+# Testes C++ (na pasta solver/)
+cd solver && make test
+# Esperado: "Resumo: 96/96 testes passaram."
+
+# Testes Python (na raiz do projeto, com .venv ativo)
+cd .. && pytest
+# Esperado: "99 passed"
+```
+
+### 2. Validação do contrato C++ ↔ Python (teste face a face)
+
+Para cada face `X ∈ {U, D, F, B, R, L}`, o solver deve retornar o inverso `X'`:
+
+```bash
+cd solver
+./solver "U"   # → U'   profundidade=1
+./solver "D"   # → D'   profundidade=1
+./solver "F"   # → F'   profundidade=1
+./solver "B"   # → B'   profundidade=1
+./solver "R"   # → R'   profundidade=1
+./solver "L"   # → L'   profundidade=1
+./solver ""    # → (vazio)  profundidade=0
+./solver "Q3"  # → erro, código de saída 1
+```
+
+### 3. Interface 3D interativa
+
+```bash
+python visual/app.py
+```
+
+No navegador:
+
+1. **Ajuste o slider** para escolher o tamanho do embaralhamento (8 a 12 movimentos recomendados).
+2. Clique em **🔀 Embaralhar** — o cubo gira na tela e o embaralhamento aparece abaixo.
+3. Clique em **🧩 Resolver** — o resolvedor C++ é chamado; a solução ótima e as estatísticas aparecem.
+4. Clique em **▶ Reproduzir** — os movimentos da solução são animados um a um até o cubo voltar ao estado resolvido.
+5. Use **◀ Anterior** e **Próximo ▶** para navegar a solução passo a passo.
+
+> **Critério de aceitação:** repetir Embaralhar → Resolver → Reproduzir **10 vezes seguidas** com embaralhamentos diferentes; todas devem terminar com o cubo resolvido. Cliques rápidos durante a animação não devem girar duas camadas ao mesmo tempo.
+
+---
+
 ## Fluxo de Trabalho da Equipe
 
 - **Uma branch por tarefa:** crie uma branch específica a partir da `main` antes de começar (`git checkout -b feat/nome-da-tarefa`).
