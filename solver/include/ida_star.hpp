@@ -18,12 +18,41 @@
 //
 // Como h nunca exagera (admissível), a primeira solução encontrada é a menor
 // (ver o argumento completo em src/ida_star.cpp).
+//
+// Modo sub-ótimo (#23): o algoritmo é o mesmo, só muda h. Em vez do máximo,
+// soma as partes das quinas e das arestas (ver heuristica.hpp):
+//
+//     OTIMO:     h = heuristica(estado)   (ex.: max(quinas, arestas))
+//     SUBOTIMO:  h = quinas(estado) + arestas(estado)
+//
+// A soma exagera (um mesmo giro mexe em quinas e arestas e é contado duas
+// vezes), então a solução pode não ser a menor. A ideia era que o f maior
+// cortasse mais ramos, mas no IDA* o limite cresce junto com h: nas medições
+// (make heuristicas) a soma NÃO visita menos nós. Com as tabelas de arestas,
+// visita 2 a 3 vezes mais que o máximo; só com as quinas, fica praticamente
+// igual. O modo fica como experimento e para comparação no relatório.
 
 // "Número de Deus" na métrica HTM: nenhum cubo precisa de mais de 20 movimentos.
-// Por isso o caminho atual cabe num array de tamanho fixo.
 constexpr int PROFUNDIDADE_MAXIMA = 20;
 
+// Maior limite de f que o IDA* tenta. No modo ótimo o limite nunca passa da
+// solução ótima (<= 20); no sub-ótimo, h sozinho já pode passar de 20 (até
+// 11 das quinas + 10 das arestas) e a solução pode ser mais longa que a ótima.
+// Como g <= limite, o caminho atual cabe num array de LIMITE_MAXIMO + 1 casas.
+constexpr int LIMITE_MAXIMO = 2 * PROFUNDIDADE_MAXIMA;
+
+enum class ModoBusca { OTIMO, SUBOTIMO };
+
+inline const char* nomeModo(ModoBusca modo) {
+    return modo == ModoBusca::OTIMO ? "otimo" : "subotimo";
+}
+
 struct OpcoesBusca {
+    // SUBOTIMO só vale para heurísticas que separam quinas de arestas
+    // (Heuristica::separaQuinasEArestas); nas outras a busca usa h normal.
+    // O padrão aqui é OTIMO; o padrão do ./solver é SUBOTIMO (main.cpp).
+    ModoBusca modo = ModoBusca::OTIMO;
+
     // Corta sequências que nunca fazem parte de uma solução ótima
     // (mesma face seguida e faces opostas fora de ordem).
     bool podarRedundantes = true;

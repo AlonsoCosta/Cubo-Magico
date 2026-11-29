@@ -23,6 +23,10 @@
 //                     A SOMA poderia exagerar: um mesmo giro mexe em quinas e
 //                     arestas ao mesmo tempo e seria contado duas vezes
 //                     (ex.: depois de "R", cada tabela diz 1, a soma diria 3).
+//
+// O modo sub-ótimo do IDA* (#23, ver ida_star.hpp) usa justamente essa soma,
+// h = distanciaQuinas + distanciaArestas, que só existe para QUINAS e
+// QUINAS_E_ARESTAS (as que separam quinas de arestas).
 
 enum class TipoHeuristica { ZERO, FORA_DO_LUGAR, QUINAS, QUINAS_E_ARESTAS };
 
@@ -37,13 +41,18 @@ inline const char* nomeHeuristica(TipoHeuristica tipo) {
 }
 
 // Uma peça está "fora do lugar" se não está na sua posição ou está virada.
-inline int pecasForaDoLugar(const Cubo& cubo) {
+inline int arestasForaDoLugar(const Cubo& cubo) {
     int fora = 0;
-    for (int i = 0; i < NUM_QUINAS; ++i) {
-        fora += (cubo.cp[i] != i || cubo.co[i] != 0) ? 1 : 0;
-    }
     for (int i = 0; i < NUM_ARESTAS; ++i) {
         fora += (cubo.ep[i] != i || cubo.eo[i] != 0) ? 1 : 0;
+    }
+    return fora;
+}
+
+inline int pecasForaDoLugar(const Cubo& cubo) {
+    int fora = arestasForaDoLugar(cubo);
+    for (int i = 0; i < NUM_QUINAS; ++i) {
+        fora += (cubo.cp[i] != i || cubo.co[i] != 0) ? 1 : 0;
     }
     return fora;
 }
@@ -61,13 +70,29 @@ struct Heuristica {
                 return (pecasForaDoLugar(cubo) + 7) / 8;
             case TipoHeuristica::QUINAS:
                 return quinas->distancia(cubo);
-            case TipoHeuristica::QUINAS_E_ARESTAS: {
-                const int a0 = arestas[0]->distancia(indiceArestas(cubo, 0));
-                const int a1 = arestas[1]->distancia(indiceArestas(cubo, 1));
-                return std::max({a0, a1, static_cast<int>(quinas->distancia(cubo))});
-            }
+            case TipoHeuristica::QUINAS_E_ARESTAS:
+                return std::max(distanciaQuinas(cubo), distanciaArestas(cubo));
         }
         return 0;
+    }
+
+    // true para QUINAS e QUINAS_E_ARESTAS: só elas têm as duas partes abaixo.
+    bool separaQuinasEArestas() const {
+        return tipo == TipoHeuristica::QUINAS || tipo == TipoHeuristica::QUINAS_E_ARESTAS;
+    }
+
+    int distanciaQuinas(const Cubo& cubo) const { return quinas->distancia(cubo); }
+
+    // QUINAS_E_ARESTAS: max(arestas do grupo 0, arestas do grupo 1).
+    // QUINAS: ceil(arestas fora do lugar / 4), sem tabela. Um movimento mexe em
+    // exatamente 4 arestas, então conserta no máximo 4 por vez.
+    int distanciaArestas(const Cubo& cubo) const {
+        if (tipo == TipoHeuristica::QUINAS_E_ARESTAS) {
+            const int a0 = arestas[0]->distancia(indiceArestas(cubo, 0));
+            const int a1 = arestas[1]->distancia(indiceArestas(cubo, 1));
+            return std::max(a0, a1);
+        }
+        return (arestasForaDoLugar(cubo) + 3) / 4;
     }
 };
 
