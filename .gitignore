@@ -6,6 +6,7 @@ build/
 /solver/gerar_pdb
 /solver/testes
 /solver/benchmark
+/solver/comparar_heuristicas
 
 # Tabela pré-computada (Pattern Database ~88 MB)
 data/*.bin
