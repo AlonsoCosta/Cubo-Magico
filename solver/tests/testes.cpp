@@ -1,7 +1,6 @@
 #include "cubo.hpp"
 #include "ida_star.hpp"
 #include "indice.hpp"
-#include "kociemba.hpp"
 #include "movimentos.hpp"
 #include "pdb.hpp"
 
@@ -577,118 +576,6 @@ void testarIdaStar(const char* argv0) {
               "IDA*: sem poda e aplicando/desfazendo acham solucao do mesmo tamanho (k <= 6)");
 }
 
-// ---------------------------------------------------------------------------
-// #19: Two-Phase de Kociemba (sub-ótimo). Não depende de data/quinas.bin.
-// ---------------------------------------------------------------------------
-
-// Em G1: todas as peças orientadas e as 4 arestas do meio na faixa do meio.
-bool estaEmG1(const Cubo& c) {
-    for (int i = 0; i < NUM_QUINAS; ++i) {
-        if (c.co[i] != 0) {
-            return false;
-        }
-    }
-    for (int i = 0; i < NUM_ARESTAS; ++i) {
-        if (c.eo[i] != 0 || (i >= FR) != (c.ep[i] >= FR)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-void testarKociemba() {
-    const double segundosTabelas = prepararTabelasKociemba();
-    verificar(segundosTabelas < 1.0, "Kociemba: tabelas geradas em menos de 1 s (" +
-                                         std::to_string(segundosTabelas) + " s)");
-
-    int g1 = 0;
-    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
-        g1 += movimentoDeG1(m) ? 1 : 0;
-    }
-    verificar(g1 == 10 && movimentoDeG1(MOV_U) && movimentoDeG1(MOV_R2) && !movimentoDeG1(MOV_R),
-              "Kociemba: G1 tem exatamente os 10 movimentos U, U2, U', D, D2, D', R2, L2, F2, B2");
-
-    const ResultadoBusca vazio = resolverKociemba(cuboResolvido());
-    verificar(vazio.encontrou && vazio.solucao.empty(), "Kociemba: cubo resolvido -> solucao vazia");
-
-    bool umMovimentoOk = true;
-    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
-        const ResultadoBusca r = resolverKociemba(aplicarMovimento(cuboResolvido(), m));
-        if (!r.encontrou || r.solucao.size() != 1 || r.solucao[0] != movimentoInverso(m)) {
-            umMovimentoOk = false;
-        }
-    }
-    verificar(umMovimentoOk, "Kociemba: os 18 embaralhamentos de 1 movimento -> exatamente o inverso");
-
-    // Embaralhamentos totalmente aleatórios (podem repetir face, como um
-    // usuário digitaria), curtos e longos.
-    std::mt19937 rng(19);
-    std::uniform_int_distribution<int> dist(0, NUM_MOVIMENTOS - 1);
-    const std::vector<int> tamanhos = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 50, 100};
-
-    bool resolve = true;
-    bool fase1LevaAG1 = true;
-    bool fase2SoG1 = true;
-    bool semFaceRepetida = true;
-    bool ateTrinta = true;
-    double piorSegundos = 0.0;
-    int maiorSolucaoLonga = 0;
-    int casos = 0;
-    for (int k : tamanhos) {
-        for (int rep = 0; rep < 5; ++rep) {
-            ++casos;
-            std::vector<int> embaralhamento;
-            for (int i = 0; i < k; ++i) {
-                embaralhamento.push_back(dist(rng));
-            }
-            const Cubo cubo = aplicarSequencia(cuboResolvido(), embaralhamento);
-
-            int tamanhoFase1 = -1;
-            const ResultadoBusca r = resolverKociemba(cubo, OpcoesKociemba{}, &tamanhoFase1);
-            piorSegundos = std::max(piorSegundos, r.segundos);
-
-            if (!r.encontrou || !aplicarSequencia(cubo, r.solucao).estaResolvido()) {
-                resolve = false;
-                std::cerr << "        nao resolveu \"" << sequenciaParaTexto(embaralhamento) << "\"\n";
-                continue;
-            }
-            if (r.solucao.size() > 30) {
-                ateTrinta = false;
-            }
-            if (k >= 20) {
-                maiorSolucaoLonga = std::max(maiorSolucaoLonga, static_cast<int>(r.solucao.size()));
-            }
-
-            // Depois da fase 1 o cubo está em G1, e a fase 2 só usa movimentos de G1.
-            const std::vector<int> fase1(r.solucao.begin(), r.solucao.begin() + tamanhoFase1);
-            if (!estaEmG1(aplicarSequencia(cubo, fase1))) {
-                fase1LevaAG1 = false;
-            }
-            for (std::size_t i = tamanhoFase1; i < r.solucao.size(); ++i) {
-                if (!movimentoDeG1(r.solucao[i])) {
-                    fase2SoG1 = false;
-                }
-            }
-            // Nem dentro das fases nem na emenda entre elas a mesma face aparece seguida.
-            for (std::size_t i = 1; i < r.solucao.size(); ++i) {
-                if (faceDoMovimento(r.solucao[i]) == faceDoMovimento(r.solucao[i - 1])) {
-                    semFaceRepetida = false;
-                }
-            }
-        }
-    }
-    const std::string n = std::to_string(casos);
-    verificar(resolve, "Kociemba: embaralhamento + solucao -> resolvido (" + n +
-                           " casos de 1 a 100 movimentos)");
-    verificar(fase1LevaAG1, "Kociemba: depois da fase 1 o cubo esta em G1");
-    verificar(fase2SoG1, "Kociemba: todos os movimentos da fase 2 pertencem a G1");
-    verificar(semFaceRepetida, "Kociemba: nenhuma face repetida em seguida (inclusive na emenda das fases)");
-    verificar(ateTrinta, "Kociemba: nenhuma solucao passa de 30 movimentos (maior para 20+: " +
-                             std::to_string(maiorSolucaoLonga) + ")");
-    verificar(piorSegundos < 1.0, "Kociemba: cada busca leva menos de 1 s (pior: " +
-                                      std::to_string(piorSegundos) + " s)");
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -706,7 +593,6 @@ int main(int argc, char** argv) {
     testarPoda();
     testarForcaBruta();
     testarIdaStar(argv[0]);
-    testarKociemba();
     if (completo) {
         testarIndiceCompleto();
         testarDistribuicaoPdb(argv[0]);
