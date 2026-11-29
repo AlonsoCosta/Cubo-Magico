@@ -47,17 +47,18 @@ _FACES_ADESIVOS: tuple[_FaceAdesivo, ...] = (
 )
 
 
-def criar_cena() -> canvas:
+def criar_cena(
+    width: int = 800,
+    height: int = 600,
+    background: vector | None = None,
+    title: str = "<b style='font-size:1.4em'>Cubo Mágico 3×3×3</b>",
+) -> canvas:
     """Inicializa a cena 3D com câmera diagonal exibindo as faces U, F e R."""
     scene = canvas(
-        title="<b style='font-size:1.4em'>Cubo Mágico 3×3×3</b>",
-        width=800,
-        height=600,
-
-
-
-
-        background=color.gray(0.12),
+        title=title,
+        width=width,
+        height=height,
+        background=color.gray(0.12) if background is None else background,
         fov=0.6,          # campo de visão menor → menos distorção perspectiva
     )
 
