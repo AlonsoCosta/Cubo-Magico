@@ -31,6 +31,9 @@ CAMINHO_SOLVER = RAIZ_PROJETO / "solver" / "solver"
 
 TIMEOUT_PADRAO = 60.0  # segundos
 
+MODOS_VALIDOS: tuple[str, ...] = ("otimo", "subotimo")
+HEURISTICAS_VALIDAS: tuple[str, ...] = ("completa", "quinas", "fora", "zero")
+
 Estatisticas = dict[str, int | float]
 _CAMPOS_ESTATISTICAS: dict[str, type] = {"nos": int, "tempo": float, "profundidade": int}
 
@@ -117,33 +120,57 @@ def parse_saida(stdout: str) -> tuple[list[str], Estatisticas]:
 # ---------------------------------------------------------------------------
 # Chamada do resolvedor
 # ---------------------------------------------------------------------------
-def _comando(executavel: Path, argumento: str) -> list[str]:
+def _comando(
+    executavel: Path,
+    argumento: str,
+    *,
+    modo: str | None = None,
+    heuristica: str | None = None,
+) -> list[str]:
     # Scripts Python (ex.: o solver falso dos testes) rodam com o mesmo
     # interpretador atual, sem depender de permissão de execução ou shebang.
-    if executavel.suffix == ".py":
-        return [sys.executable, str(executavel), argumento]
-    return [str(executavel), argumento]
+    cmd = [sys.executable, str(executavel)] if executavel.suffix == ".py" else [str(executavel)]
+    if modo is not None:
+        cmd.append(f"--modo={modo}")
+    if heuristica is not None:
+        cmd.append(f"--heuristica={heuristica}")
+    cmd.append(argumento)
+    return cmd
 
 
 def resolver(
     embaralhamento: str | Iterable[str],
     *,
+    modo: str | None = None,
+    heuristica: str | None = None,
     timeout: float = TIMEOUT_PADRAO,
     executavel: str | Path | None = None,
 ) -> tuple[list[str], Estatisticas]:
-    """Pede ao C++ a solução ótima de um embaralhamento.
+    """Pede ao C++ a solução de um embaralhamento.
 
     ``embaralhamento`` pode ser texto (``"R U"``) ou lista (``["R", "U"]``).
+    ``modo`` aceita ``"otimo"`` ou ``"subotimo"``; ``heuristica`` aceita
+    ``"completa"``, ``"quinas"``, ``"fora"`` ou ``"zero"``.
     Devolve ``(lista_de_movimentos, {"nos": int, "tempo": float, "profundidade": int})``.
 
-    Erros (todos derivados de :class:`SolverError`, exceto o primeiro):
+    Erros (todos derivados de :class:`SolverError`, exceto os de validação):
 
     - :class:`notacao.MovimentoInvalidoError` - embaralhamento com movimento inválido;
+    - :class:`ValueError` - modo ou heurística inválidos / incompatíveis;
     - :class:`SolverNaoEncontradoError` - executável ausente;
     - :class:`SolverTimeoutError` - passou de ``timeout`` segundos;
     - :class:`SolverFalhouError` - código de saída != 0 (mensagem do stderr);
     - :class:`SaidaInvalidaError` - saída fora do contrato.
     """
+    if modo is not None and modo not in MODOS_VALIDOS:
+        raise ValueError(f'modo invalido "{modo}" (esperado: {", ".join(MODOS_VALIDOS)})')
+    if heuristica is not None and heuristica not in HEURISTICAS_VALIDAS:
+        raise ValueError(
+            f'heuristica invalida "{heuristica}" (esperado: {", ".join(HEURISTICAS_VALIDAS)})'
+        )
+    if modo == "subotimo" and heuristica in ("fora", "zero"):
+        raise ValueError("o modo subotimo precisa da heuristica quinas ou completa")
+
     if isinstance(embaralhamento, str):
         movimentos = texto_para_lista(embaralhamento)
     else:
@@ -158,7 +185,7 @@ def resolver(
 
     try:
         processo = subprocess.run(
-            _comando(caminho, argumento),
+            _comando(caminho, argumento, modo=modo, heuristica=heuristica),
             capture_output=True,
             text=True,
             timeout=timeout,

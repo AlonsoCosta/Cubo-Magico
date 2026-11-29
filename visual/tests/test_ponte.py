@@ -113,6 +113,36 @@ def test_resolver_rejeita_movimento_invalido_antes_de_chamar(tmp_path):
         resolver("R Q3", executavel=tmp_path / "nao_existe")
 
 
+@pytest.mark.parametrize(
+    ("modo", "heuristica"),
+    [
+        ("otimo", "completa"),
+        ("otimo", "quinas"),
+        ("otimo", "fora"),
+        ("otimo", "zero"),
+        ("subotimo", "completa"),
+        ("subotimo", "quinas"),
+    ],
+)
+def test_resolver_aceita_modo_e_heuristica(solver_falso, modo, heuristica):
+    movimentos, estatisticas = resolver(
+        "R U", modo=modo, heuristica=heuristica, executavel=solver_falso
+    )
+    assert movimentos == ["U'", "R'"]
+    assert estatisticas["profundidade"] == 2
+
+
+def test_resolver_rejeita_modo_ou_heuristica_invalidos(solver_falso):
+    with pytest.raises(ValueError, match="modo invalido"):
+        resolver("R U", modo="magico", executavel=solver_falso)
+    with pytest.raises(ValueError, match="heuristica invalida"):
+        resolver("R U", heuristica="aleatoria", executavel=solver_falso)
+    with pytest.raises(ValueError, match="subotimo"):
+        resolver("R U", modo="subotimo", heuristica="zero", executavel=solver_falso)
+    with pytest.raises(ValueError, match="subotimo"):
+        resolver("R U", modo="subotimo", heuristica="fora", executavel=solver_falso)
+
+
 # ---------------------------------------------------------------------------
 # Erros da ponte
 # ---------------------------------------------------------------------------

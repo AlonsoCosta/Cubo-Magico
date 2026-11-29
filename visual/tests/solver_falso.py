@@ -35,12 +35,21 @@ from notacao import (  # noqa: E402
 def main() -> int:
     modo = os.environ.get("SOLVER_FALSO_MODO", "")
 
-    if len(sys.argv) != 2:
+    entrada = None
+    for arg in sys.argv[1:]:
+        if arg.startswith("--modo=") or arg.startswith("--heuristica=") or arg == "--debug":
+            continue
+        if arg.startswith("--") or entrada is not None:
+            print(f'Uso: {sys.argv[0]} [--modo=...] [--heuristica=...] "<embaralhamento>"', file=sys.stderr)
+            return 1
+        entrada = arg
+
+    if entrada is None:
         print(f'Uso: {sys.argv[0]} "<embaralhamento>"', file=sys.stderr)
         return 1
 
     try:
-        embaralhamento = texto_para_lista(sys.argv[1])
+        embaralhamento = texto_para_lista(entrada)
     except MovimentoInvalidoError as erro:
         print(f"Erro: {erro}.", file=sys.stderr)
         return 1

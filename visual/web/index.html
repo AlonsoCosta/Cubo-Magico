@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cubo Mágico 3×3×3 — Resolvedor IDA*</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&family=Google+Sans+Code:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-root">
+    <!-- Cabeçalho superior -->
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-logo" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="37" height="37" rx="10" fill="#0f172a" stroke="rgba(148,163,184,0.28)" stroke-width="1.2" />
+          <rect x="6.5" y="6.5" width="7.6" height="7.6" rx="2" fill="#f8fafc" />
+          <rect x="16.2" y="6.5" width="7.6" height="7.6" rx="2" fill="#3b82f6" />
+          <rect x="25.9" y="6.5" width="7.6" height="7.6" rx="2" fill="#ef4444" />
+          <rect x="6.5" y="16.2" width="7.6" height="7.6" rx="2" fill="#f97316" />
+          <rect x="16.2" y="16.2" width="7.6" height="7.6" rx="2" fill="#22c55e" />
+          <rect x="25.9" y="16.2" width="7.6" height="7.6" rx="2" fill="#f8fafc" />
+          <rect x="6.5" y="25.9" width="7.6" height="7.6" rx="2" fill="#facc15" />
+          <rect x="16.2" y="25.9" width="7.6" height="7.6" rx="2" fill="#ef4444" />
+          <rect x="25.9" y="25.9" width="7.6" height="7.6" rx="2" fill="#22c55e" />
+        </svg>
+        <div class="brand-copy">
+          <h1>Cubo Mágico 3×3×3</h1>
+          <div class="brand-meta">
+            <span class="meta-chip">IDA* + Pattern Databases</span>
+            <span class="meta-sep">•</span>
+            <span>Motor C++17 &amp; VPython 3D</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="status-pill" class="status-pill status-ok" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="status-pill-text">Cubo resolvido</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Área principal responsiva -->
+    <main class="workspace">
+      <!-- Coluna esquerda: Cena 3D + Controles Manuais -->
+      <section class="stage-column" aria-label="Visualização 3D e controles manuais">
+        <div class="stage-card">
+          <div class="stage-viewport">
+            <div id="cube-loader" class="cube-loader">
+              <div class="spinner spinner-lg"></div>
+              <span>Conectando à cena 3D…</span>
+            </div>
+            <iframe
+              id="cube-frame"
+              title="Cena 3D do Cubo Mágico 3x3x3"
+              loading="eager"
+            ></iframe>
+          </div>
+
+          <div class="stage-footer">
+            <div class="stage-hints">
+              <span><kbd>Botão direito</kbd> orbitar</span>
+              <span><kbd>Scroll</kbd> zoom</span>
+              <span><kbd>Espaço</kbd> play/pausa</span>
+              <span><kbd>←</kbd> <kbd>→</kbd> passo</span>
+            </div>
+            <button id="btn-resetar" type="button" class="btn btn-ghost-danger btn-sm">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+              <span>Resetar Cubo</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Card de giros manuais + sequência personalizada -->
+        <div class="card manual-card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="accent-dot dot-amber"></span>
+              <h2>Controle Manual</h2>
+            </div>
+            <span class="card-hint">Padrão WCA: Branco (U) • Verde (F)</span>
+          </div>
+
+          <div class="manual-grid" id="manual-pad" role="group" aria-label="Girar faces manualmente">
+            <button type="button" class="btn-face face-u" data-mov="U">U</button>
+            <button type="button" class="btn-face face-u" data-mov="U'">U'</button>
+            <button type="button" class="btn-face face-r" data-mov="R">R</button>
+            <button type="button" class="btn-face face-r" data-mov="R'">R'</button>
+            <button type="button" class="btn-face face-f" data-mov="F">F</button>
+            <button type="button" class="btn-face face-f" data-mov="F'">F'</button>
+            <button type="button" class="btn-face face-d" data-mov="D">D</button>
+            <button type="button" class="btn-face face-d" data-mov="D'">D'</button>
+            <button type="button" class="btn-face face-l" data-mov="L">L</button>
+            <button type="button" class="btn-face face-l" data-mov="L'">L'</button>
+            <button type="button" class="btn-face face-b" data-mov="B">B</button>
+            <button type="button" class="btn-face face-b" data-mov="B'">B'</button>
+          </div>
+
+          <form id="form-sequencia" class="custom-seq-form" autocomplete="off">
+            <label for="input-sequencia" class="sr-only">Aplicar sequência manual</label>
+            <input
+              id="input-sequencia"
+              type="text"
+              class="text-input mono"
+              placeholder="Ou digite uma sequência: ex. R U F' L2 D' B2"
+            />
+            <button id="btn-aplicar-seq" type="submit" class="btn btn-secondary">
+              Aplicar
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Coluna direita: Painel de Controle -->
+      <aside class="sidebar" aria-label="Controles do algoritmo e reprodução">
+        <!-- Banner de alerta semântico -->
+        <div id="alert-banner" class="alert alert-info" role="alert" aria-live="polite">
+          <div id="alert-icon" class="alert-icon" aria-hidden="true"></div>
+          <div class="alert-body">
+            <div id="alert-title" class="alert-title">Pronto para começar</div>
+            <div id="alert-detail" class="alert-detail">
+              Escolha o modo de busca, clique em Embaralhar (ou gire faces manualmente) e depois em Resolver.
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 1: Algoritmo & Modo de Busca -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="accent-dot dot-blue"></span>
+              <h2>Modo de Busca &amp; Heurística</h2>
+            </div>
+            <span class="card-hint">IDA*</span>
+          </div>
+
+          <div class="form-stack">
+            <div class="field">
+              <label for="select-modo" class="field-label">
+                <span>Modo de busca</span>
+                <span class="field-caption">estratégia</span>
+              </label>
+              <div class="select-wrap">
+                <select id="select-modo" class="select-input">
+                  <option value="otimo" selected>Ótimo — IDA* (menor solução)</option>
+                  <option value="subotimo">Sub-ótimo — Soma (quinas + arestas)</option>
+                </select>
+                <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="select-heuristica" class="field-label">
+                <span>Heurística</span>
+                <span class="field-caption">estimativa h(s)</span>
+              </label>
+              <div class="select-wrap">
+                <select id="select-heuristica" class="select-input">
+                  <option value="completa" selected>Completa — max(quinas, arestas) [Recomendada]</option>
+                  <option value="quinas">Quinas — Pattern Database das 8 quinas</option>
+                  <option value="fora">Peças fora do lugar (ceil(n / 8))</option>
+                  <option value="zero">Busca cega (h = 0)</option>
+                </select>
+                <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </div>
+            </div>
+
+            <div id="strategy-desc" class="strategy-box"></div>
+          </div>
+        </section>
+
+        <!-- Card 2: Embaralhar & Resolver -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="accent-dot dot-emerald"></span>
+              <h2>Embaralhar &amp; Resolver</h2>
+            </div>
+            <span class="card-hint">Ideal: 6–12 movs</span>
+          </div>
+
+          <div class="field">
+            <label for="input-tamanho" class="field-label">
+              <span>Movimentos do embaralhamento</span>
+              <span id="badge-tamanho" class="mini-badge">10 movs</span>
+            </label>
+            <div class="scramble-controls">
+              <div class="stepper">
+                <button id="btn-menos" type="button" class="stepper-btn" aria-label="Diminuir movimentos">−</button>
+                <input
+                  id="input-tamanho"
+                  type="number"
+                  min="1"
+                  max="30"
+                  value="10"
+                  class="stepper-input mono"
+                />
+                <button id="btn-mais" type="button" class="stepper-btn" aria-label="Aumentar movimentos">+</button>
+              </div>
+              <div class="preset-group" role="group" aria-label="Tamanhos rápidos">
+                <button type="button" class="preset-btn" data-n="6">6</button>
+                <button type="button" class="preset-btn" data-n="8">8</button>
+                <button type="button" class="preset-btn active" data-n="10">10</button>
+                <button type="button" class="preset-btn" data-n="12">12</button>
+                <button type="button" class="preset-btn" data-n="14">14</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="action-grid">
+            <button id="btn-embaralhar" type="button" class="btn btn-emerald">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>
+              <span>Embaralhar</span>
+            </button>
+            <button id="btn-resolver" type="button" class="btn btn-primary">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>
+              <span>Resolver Cubo</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Card 3: Player da Solução -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="accent-dot dot-violet"></span>
+              <h2>Player da Solução</h2>
+            </div>
+            <span id="player-step-label" class="card-hint mono">0 / 0</span>
+          </div>
+
+          <div class="progress-wrap">
+            <div class="progress-track">
+              <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="player-controls">
+            <button id="btn-inicio" type="button" class="btn btn-secondary btn-icon" title="Voltar ao início da solução" aria-label="Início">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" x2="5" y1="19" y2="5"/></svg>
+            </button>
+            <button id="btn-anterior" type="button" class="btn btn-secondary" title="Passo anterior (←)">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+              <span>Anterior</span>
+            </button>
+            <button id="btn-reproduzir" type="button" class="btn btn-play" title="Reproduzir ou pausar (Espaço)">
+              <svg id="icon-play" class="icon" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <svg id="icon-pause" class="icon hidden" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+              <span id="label-reproduzir">Reproduzir</span>
+            </button>
+            <button id="btn-proximo" type="button" class="btn btn-secondary" title="Próximo passo (→)">
+              <span>Próximo</span>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+
+          <div class="speed-row">
+            <label for="slider-velocidade" class="speed-label">Velocidade</label>
+            <input
+              id="slider-velocidade"
+              type="range"
+              min="20"
+              max="240"
+              step="10"
+              value="70"
+              class="range-slider"
+            />
+            <span id="fps-badge" class="mini-badge mono">70 FPS</span>
+          </div>
+        </section>
+
+        <!-- Card 4: Sequências & Métricas -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="accent-dot dot-cyan"></span>
+              <h2>Sequências &amp; Métricas</h2>
+            </div>
+            <button id="btn-copiar" type="button" class="btn-link hidden" title="Copiar solução">
+              Copiar solução
+            </button>
+          </div>
+
+          <div class="seq-section">
+            <div class="seq-header">
+              <span>Embaralhamento</span>
+              <span id="count-emb" class="mono">0 movs</span>
+            </div>
+            <div id="seq-embaralhamento" class="seq-box">
+              <span class="seq-empty">Nenhum movimento aplicado ainda.</span>
+            </div>
+          </div>
+
+          <div class="seq-section">
+            <div class="seq-header">
+              <span>Solução</span>
+              <span id="count-sol" class="mono">—</span>
+            </div>
+            <div id="seq-solucao" class="seq-box">
+              <span class="seq-empty">Clique em Resolver Cubo para calcular.</span>
+            </div>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric-card">
+              <div id="metric-nos" class="metric-value mono">—</div>
+              <div class="metric-label">Nós explorados</div>
+            </div>
+            <div class="metric-card">
+              <div id="metric-tempo" class="metric-value mono">—</div>
+              <div class="metric-label">Tempo de busca</div>
+            </div>
+            <div class="metric-card">
+              <div id="metric-prof" class="metric-value mono">—</div>
+              <div class="metric-label">Profundidade</div>
+            </div>
+          </div>
+          <div id="metric-rate" class="metric-rate mono hidden"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
