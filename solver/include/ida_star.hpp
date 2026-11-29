@@ -2,6 +2,7 @@
 #define IDA_STAR_HPP
 
 #include "cubo.hpp"
+#include "heuristica.hpp"
 #include "pdb.hpp"
 
 #include <cstdint>
@@ -49,7 +50,12 @@ struct ResultadoBusca {
 // já é testada em outra ordem.
 bool movimentoPermitido(int anterior, int movimento);
 
+// Com a tabela das quinas como heurística (o caso padrão da #5).
 ResultadoBusca resolverIdaStar(const Cubo& cubo, const TabelaQuinas& tabela,
+                               const OpcoesBusca& opcoes = OpcoesBusca{});
+
+// Com qualquer heurística de heuristica.hpp (#10).
+ResultadoBusca resolverIdaStar(const Cubo& cubo, const Heuristica& heuristica,
                                const OpcoesBusca& opcoes = OpcoesBusca{});
 
 // Gabarito para os testes: DFS com limite crescente (0, 1, 2, ...) sem
