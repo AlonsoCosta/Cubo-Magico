@@ -6,7 +6,8 @@
 //    mais perto da distância real e menos nós o IDA* visita.
 // 2. Nós visitados e tempo do IDA* com cada heurística, nos mesmos
 //    embaralhamentos (semente fixa). Heurísticas fracas só rodam nos tamanhos
-//    em que terminam em tempo razoável.
+//    em que terminam em tempo razoável. As colunas "+soma" são o modo
+//    sub-ótimo da #23 (h = quinas + arestas).
 // As tabelas saem em Markdown, prontas para o relatório.
 
 #include "arestas.hpp"
@@ -87,12 +88,15 @@ int main(int argc, char* argv[]) {
     struct Opcao {
         TipoHeuristica tipo;
         int maiorK;  // maior embaralhamento em que essa heurística ainda roda
+        ModoBusca modo = ModoBusca::OTIMO;
     };
     const std::vector<Opcao> opcoes = {
         {TipoHeuristica::ZERO, 7},
         {TipoHeuristica::FORA_DO_LUGAR, 8},
         {TipoHeuristica::QUINAS, 12},
+        {TipoHeuristica::QUINAS, 12, ModoBusca::SUBOTIMO},
         {TipoHeuristica::QUINAS_E_ARESTAS, 14},
+        {TipoHeuristica::QUINAS_E_ARESTAS, 14, ModoBusca::SUBOTIMO},
     };
     auto montar = [&](TipoHeuristica tipo) {
         Heuristica h;
@@ -132,9 +136,10 @@ int main(int argc, char* argv[]) {
 
     // 2. Nós e tempo, nos mesmos embaralhamentos.
     std::cout << "## Nos visitados (soma de " << quantos << " embaralhamentos por tamanho)\n\n"
-              << "| k | solucao media |";
+              << "| k | solucao media (otima) |";
     for (const Opcao& o : opcoes) {
-        std::cout << " " << nomeHeuristica(o.tipo) << ": nos | tempo (s) |";
+        std::cout << " " << nomeHeuristica(o.tipo)
+                  << (o.modo == ModoBusca::SUBOTIMO ? "+soma" : "") << ": nos | tempo (s) |";
     }
     std::cout << "\n|---|---|";
     for (std::size_t i = 0; i < opcoes.size(); ++i) {
@@ -157,11 +162,13 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             const Heuristica h = montar(o.tipo);
+            OpcoesBusca busca;
+            busca.modo = o.modo;
             uint64_t nos = 0;
             double segundos = 0;
             double solucoes = 0;
             for (const Cubo& c : cubos) {
-                const ResultadoBusca r = resolverIdaStar(c, h);
+                const ResultadoBusca r = resolverIdaStar(c, h, busca);
                 if (!r.encontrou || !aplicarSequencia(c, r.solucao).estaResolvido()) {
                     std::cerr << "ERRO: solucao invalida\n";
                     return 1;
@@ -169,6 +176,11 @@ int main(int argc, char* argv[]) {
                 nos += r.nos;
                 segundos += r.segundos;
                 solucoes += static_cast<double>(r.solucao.size());
+            }
+            // O modo sub-ótimo pode dar soluções maiores: fica fora da conferência.
+            if (o.modo == ModoBusca::SUBOTIMO) {
+                linha += " " + std::to_string(nos) + " | " + formatar(segundos, "%.3f") + " |";
+                continue;
             }
             if (somaSolucao < 0) {
                 somaSolucao = solucoes;
