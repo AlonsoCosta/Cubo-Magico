@@ -17,8 +17,15 @@
 // Com --debug, as informações extras vão para stderr, para não quebrar o
 // formato de stdout.
 //
-// Uso: ./solver [--debug] [--heuristica=H] "<embaralhamento>"
-//   IDA* (#5): menor solução possível. Precisa de data/quinas.bin.
+// Uso: ./solver [--debug] [--modo=M] [--heuristica=H] "<embaralhamento>"
+//   IDA* (#5). Precisa de data/quinas.bin.
+//
+// Modo (#23), ver ida_star.hpp:
+//   subotimo  (padrão) h = quinas + arestas. A solução pode não ser a menor
+//             (e, medido, não é mais rápido: ver ida_star.hpp).
+//   otimo     h = heurística escolhida abaixo: menor solução possível.
+//   Com --heuristica=fora ou zero não há quinas e arestas para somar: sem
+//   --modo, a busca é ótima; --modo=subotimo junto com elas é erro.
 //
 // Heurística (#10):
 //   (padrão)  completa se data/arestas_0.bin e arestas_1.bin existirem,
@@ -50,7 +57,7 @@ void imprimirIteracoes(const char* nome, const ResultadoBusca& resultado) {
 
 int uso(const char* programa) {
     std::cerr << "Uso: " << programa
-              << " [--debug] [--heuristica=completa|quinas|fora|zero]"
+              << " [--debug] [--modo=subotimo|otimo] [--heuristica=completa|quinas|fora|zero]"
                  " \"<embaralhamento>\"\n";
     return 1;
 }
@@ -66,6 +73,16 @@ bool lerHeuristica(const std::string& nome, TipoHeuristica& tipo) {
     return false;
 }
 
+bool lerModo(const std::string& nome, ModoBusca& modo) {
+    for (ModoBusca m : {ModoBusca::OTIMO, ModoBusca::SUBOTIMO}) {
+        if (nome == nomeModo(m)) {
+            modo = m;
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -74,6 +91,9 @@ int main(int argc, char* argv[]) {
     bool debug = false;
     bool heuristicaEscolhida = false;
     TipoHeuristica tipoHeuristica = TipoHeuristica::QUINAS_E_ARESTAS;
+    bool modoEscolhido = false;
+    OpcoesBusca opcoes;
+    opcoes.modo = ModoBusca::SUBOTIMO;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -85,6 +105,12 @@ int main(int argc, char* argv[]) {
                 return uso(argv[0]);
             }
             heuristicaEscolhida = true;
+        } else if (arg.rfind("--modo=", 0) == 0) {
+            if (!lerModo(arg.substr(7), opcoes.modo)) {
+                std::cerr << "Erro: modo invalido \"" << arg.substr(7) << "\".\n";
+                return uso(argv[0]);
+            }
+            modoEscolhido = true;
         } else if (arg.rfind("--", 0) == 0) {
             std::cerr << "Erro: opcao invalida \"" << arg << "\".\n";
             return uso(argv[0]);
@@ -99,6 +125,16 @@ int main(int argc, char* argv[]) {
         return uso(argv[0]);
     }
 
+    const bool usaQuinas = tipoHeuristica == TipoHeuristica::QUINAS ||
+                           tipoHeuristica == TipoHeuristica::QUINAS_E_ARESTAS;
+    if (!usaQuinas && opcoes.modo == ModoBusca::SUBOTIMO) {
+        if (modoEscolhido) {
+            std::cerr << "Erro: o modo subotimo precisa da heuristica quinas ou completa.\n";
+            return uso(argv[0]);
+        }
+        opcoes.modo = ModoBusca::OTIMO;
+    }
+
     std::vector<int> movimentos;
     std::string erro;
     if (!parsearSequencia(entrada, movimentos, erro)) {
@@ -111,8 +147,6 @@ int main(int argc, char* argv[]) {
     // (CONTRATO.md, código 2) por quinas e completa; as de arestas, só
     // quando a heurística completa foi pedida explicitamente.
     const auto inicioCarga = std::chrono::steady_clock::now();
-    const bool usaQuinas = tipoHeuristica == TipoHeuristica::QUINAS ||
-                           tipoHeuristica == TipoHeuristica::QUINAS_E_ARESTAS;
     TabelaQuinas quinas;
     std::array<TabelaArestas, NUM_GRUPOS_ARESTAS> arestas;
     if (usaQuinas && !quinas.carregar(caminhoPadraoTabelaQuinas(argv[0]), erro)) {
@@ -141,16 +175,24 @@ int main(int argc, char* argv[]) {
     heuristica.quinas = &quinas;
     heuristica.arestas = {&arestas[0], &arestas[1]};
 
-    const ResultadoBusca resultado = resolverIdaStar(cubo, heuristica);
+    const ResultadoBusca resultado = resolverIdaStar(cubo, heuristica, opcoes);
     if (debug) {
         std::cerr << "--- depuracao (IDA*) ---\n";
         imprimirEstado(cubo, std::cerr);
+        std::cerr << "Modo: " << nomeModo(opcoes.modo) << "\n";
         std::cerr << "Heuristica: " << nomeHeuristica(tipoHeuristica) << " (tabelas carregadas em "
                   << formatarSegundos(segundosCarga) << " s)\n";
         if (!avisoArestas.empty()) {
             std::cerr << "Sem as tabelas de arestas, usando so as quinas. " << avisoArestas << "\n";
         }
-        std::cerr << "Heuristica inicial: " << heuristica(cubo) << "\n";
+        if (opcoes.modo == ModoBusca::SUBOTIMO) {
+            const int hq = heuristica.distanciaQuinas(cubo);
+            const int ha = heuristica.distanciaArestas(cubo);
+            std::cerr << "Heuristica inicial: " << hq + ha << " (quinas " << hq << " + arestas "
+                      << ha << ")\n";
+        } else {
+            std::cerr << "Heuristica inicial: " << heuristica(cubo) << "\n";
+        }
         imprimirIteracoes("Iteracoes do IDA*", resultado);
     }
 

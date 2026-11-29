@@ -41,6 +41,19 @@
 //   limite <= C*. Logo ela tem exatamente C* movimentos: é ótima.
 //   (A poda de movimentos redundantes não atrapalha: ela só remove sequências
 //   que têm uma equivalente de mesmo tamanho ou menor que continua na busca.)
+//
+// E no modo sub-ótimo (#23)?
+//
+//   h = quinas + arestas pode passar da distância real, então (b) falha: o
+//   limite pode pular C* e a primeira solução aceita pode ter até `limite`
+//   movimentos. O resto continua valendo: (a) garante que ela tem no máximo
+//   `limite` movimentos e a busca é a mesma DFS com f = g + h. Como h vale 0
+//   no resolvido, o teste de resolvido continua correto.
+//
+//   Exemplo: depois de "R", h = 1 + 1 = 2 e o limite começa em 2. O filho
+//   "R'" tem g = 1 e está resolvido (f = 1 <= 2): aceito na 1ª iteração. Uma
+//   solução de 2 movimentos para "R" precisaria de dois giros da face R
+//   seguidos, que a poda corta; então a resposta é sempre o inverso.
 // ---------------------------------------------------------------------------
 
 namespace {
@@ -54,21 +67,32 @@ constexpr int INFINITO = 1000;  // maior que qualquer f possível
 struct BuscaIdaStar {
     const Heuristica& heuristica;
     OpcoesBusca opcoes;
+    bool somar;  // modo sub-ótimo: h = quinas + arestas
     int limite = 0;
     uint64_t nos = 0;
     int tamanhoSolucao = 0;
 
     // caminho[g] = movimento feito na profundidade g. Como só descemos de um
-    // estado com g <= limite <= PROFUNDIDADE_MAXIMA, g vai de 0 a 20: 21 casas.
-    std::array<uint8_t, PROFUNDIDADE_MAXIMA + 1> caminho{};
+    // estado com g <= limite <= LIMITE_MAXIMO, g vai de 0 a LIMITE_MAXIMO.
+    std::array<uint8_t, LIMITE_MAXIMO + 1> caminho{};
 
-    BuscaIdaStar(const Heuristica& h, const OpcoesBusca& o) : heuristica(h), opcoes(o) {}
+    BuscaIdaStar(const Heuristica& h, const OpcoesBusca& o)
+        : heuristica(h),
+          opcoes(o),
+          somar(o.modo == ModoBusca::SUBOTIMO && h.separaQuinasEArestas()) {}
+
+    int avaliar(const Cubo& cubo) const {
+        if (somar) {
+            return heuristica.distanciaQuinas(cubo) + heuristica.distanciaArestas(cubo);
+        }
+        return heuristica(cubo);
+    }
 
     // Devolve ENCONTROU ou o menor f > limite visto abaixo deste estado.
     int dfs(Cubo& cubo, int g, int anterior) {
         ++nos;
 
-        const int h = heuristica(cubo);
+        const int h = avaliar(cubo);
         const int f = g + h;
 
         // 1º) Corte pelo limite. Vem ANTES do teste de resolvido por dois
@@ -85,7 +109,8 @@ struct BuscaIdaStar {
             return f;
         }
 
-        // 2º) Resolvido? Toda heurística admissível vale 0 no resolvido, então
+        // 2º) Resolvido? Toda heurística admissível (e a soma do modo
+        // sub-ótimo) vale 0 no resolvido, então
         // h == 0 é necessário (mas não suficiente: com a tabela das quinas,
         // h == 0 só diz que as quinas estão no lugar). O h == 0 na frente evita
         // chamar estaResolvido() em quase todos os nós.
@@ -202,8 +227,8 @@ ResultadoBusca resolverIdaStar(const Cubo& cubo, const Heuristica& heuristica,
     BuscaIdaStar busca(heuristica, opcoes);
     Cubo atual = cubo;  // no modo "desfazer", a DFS altera e restaura este cubo
 
-    busca.limite = heuristica(atual);
-    while (busca.limite <= PROFUNDIDADE_MAXIMA) {
+    busca.limite = busca.avaliar(atual);
+    while (busca.limite <= LIMITE_MAXIMO) {
         const uint64_t nosAntes = busca.nos;
         const int retorno = busca.dfs(atual, 0, -1);
 

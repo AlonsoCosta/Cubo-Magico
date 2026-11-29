@@ -729,6 +729,110 @@ void testarTabelasArestas(const char* argv0) {
     verificar(menosNos, "IDA* com max(quinas, arestas) nunca visita mais nos que so com quinas");
 }
 
+// ---------------------------------------------------------------------------
+// #23: modo sub-ótimo (h = quinas + arestas)
+// ---------------------------------------------------------------------------
+
+// Confere o modo sub-ótimo com uma heurística que separa quinas e arestas.
+void conferirSubotimo(const Heuristica& heuristica, const std::string& nome, int maiorK) {
+    OpcoesBusca subotimo;
+    subotimo.modo = ModoBusca::SUBOTIMO;
+
+    const ResultadoBusca vazio = resolverIdaStar(cuboResolvido(), heuristica, subotimo);
+    verificar(vazio.encontrou && vazio.solucao.empty(),
+              "Sub-otimo (" + nome + "): cubo resolvido -> solucao vazia");
+
+    bool umMovimentoOk = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        const ResultadoBusca r =
+            resolverIdaStar(aplicarMovimento(cuboResolvido(), m), heuristica, subotimo);
+        if (!r.encontrou || r.solucao.size() != 1 || r.solucao[0] != movimentoInverso(m)) {
+            umMovimentoOk = false;
+            std::cerr << "        " << movimentoParaTexto(m) << " -> \""
+                      << sequenciaParaTexto(r.solucao) << "\"\n";
+        }
+    }
+    verificar(umMovimentoOk,
+              "Sub-otimo (" + nome + "): os 18 embaralhamentos de 1 movimento -> o inverso");
+
+    std::mt19937 rng(2323);
+    bool resolve = true;
+    bool somaExata = true;  // h da raiz = quinas + arestas
+    for (int k = 1; k <= maiorK; ++k) {
+        for (int rep = 0; rep < 4; ++rep) {
+            const Cubo cubo = aplicarSequencia(cuboResolvido(), embaralhamentoAleatorio(rng, k));
+            const ResultadoBusca r = resolverIdaStar(cubo, heuristica, subotimo);
+            if (!r.encontrou || !aplicarSequencia(cubo, r.solucao).estaResolvido()) {
+                resolve = false;
+            }
+            const int soma = heuristica.distanciaQuinas(cubo) + heuristica.distanciaArestas(cubo);
+            if (r.limites.empty() || r.limites[0] != soma) {
+                somaExata = false;
+            }
+        }
+    }
+    verificar(resolve, "Sub-otimo (" + nome + "): embaralhamento + solucao -> cubo resolvido (k = 1.." +
+                           std::to_string(maiorK) + ")");
+    verificar(somaExata, "Sub-otimo (" + nome + "): limite inicial = quinas + arestas");
+}
+
+void testarModoSubotimo(const char* argv0) {
+    verificar(OpcoesBusca{}.modo == ModoBusca::OTIMO, "OpcoesBusca: o modo padrao da busca e otimo");
+
+    // ceil(arestas fora / 4) sozinho é admissível: cada giro mexe em 4 arestas.
+    Heuristica semTabela;
+    semTabela.tipo = TipoHeuristica::QUINAS;
+    bool quatroArestas = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        if (arestasForaDoLugar(aplicarMovimento(cuboResolvido(), m)) != 4) {
+            quatroArestas = false;
+        }
+    }
+    verificar(quatroArestas, "Arestas fora do lugar: cada movimento tira exatamente 4 do lugar");
+    std::mt19937 rng(23);
+    bool admissivel = true;
+    for (int k = 0; k <= 20; ++k) {
+        for (int rep = 0; rep < 20; ++rep) {
+            const Cubo c = aplicarSequencia(cuboResolvido(), embaralhamentoAleatorio(rng, k));
+            if (semTabela.distanciaArestas(c) > k) {
+                admissivel = false;
+            }
+        }
+    }
+    verificar(admissivel, "ceil(arestas fora / 4) nunca passa do numero de movimentos aplicados");
+
+    // Sem quinas para somar, o modo sub-ótimo não muda nada: h = 0 continua ótima.
+    Heuristica zero;
+    zero.tipo = TipoHeuristica::ZERO;
+    OpcoesBusca subotimo;
+    subotimo.modo = ModoBusca::SUBOTIMO;
+    const Cubo rUF = aplicarSequencia(cuboResolvido(), {3, 0, 6});
+    const ResultadoBusca rz = resolverIdaStar(rUF, zero, subotimo);
+    verificar(rz.encontrou && rz.solucao.size() == 3 && rz.limites == std::vector<int>{0, 1, 2, 3},
+              "Sub-otimo com h = 0: mesma busca do modo otimo (\"R U F\" -> 3 movimentos)");
+
+    TabelaQuinas quinas;
+    std::array<TabelaArestas, NUM_GRUPOS_ARESTAS> arestas;
+    std::string erro;
+    if (!quinas.carregar(caminhoPadraoTabelaQuinas(argv0), erro)) {
+        std::cout << "[PULADO] Modo sub-otimo: " << erro << "\n";
+        return;
+    }
+    semTabela.quinas = &quinas;
+    conferirSubotimo(semTabela, "quinas + ceil(arestas / 4)", 9);
+
+    if (!arestas[0].carregar(caminhoPadraoTabelaArestas(0, argv0), erro) ||
+        !arestas[1].carregar(caminhoPadraoTabelaArestas(1, argv0), erro)) {
+        std::cout << "[PULADO] Modo sub-otimo com tabelas de arestas: " << erro << "\n";
+        return;
+    }
+    Heuristica completa;
+    completa.tipo = TipoHeuristica::QUINAS_E_ARESTAS;
+    completa.quinas = &quinas;
+    completa.arestas = {&arestas[0], &arestas[1]};
+    conferirSubotimo(completa, "quinas + max(arestas)", 10);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -749,6 +853,7 @@ int main(int argc, char** argv) {
     testarIndiceArestas();
     testarHeuristicasSimples();
     testarTabelasArestas(argv[0]);
+    testarModoSubotimo(argv[0]);
     if (completo) {
         testarIndiceCompleto();
         testarDistribuicaoPdb(argv[0]);
