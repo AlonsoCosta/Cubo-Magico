@@ -1,4 +1,6 @@
+#include "arestas.hpp"
 #include "cubo.hpp"
+#include "heuristica.hpp"
 #include "ida_star.hpp"
 #include "indice.hpp"
 #include "movimentos.hpp"
@@ -576,6 +578,157 @@ void testarIdaStar(const char* argv0) {
               "IDA*: sem poda e aplicando/desfazendo acham solucao do mesmo tamanho (k <= 6)");
 }
 
+// ---------------------------------------------------------------------------
+// #10: índice das arestas, heurísticas e tabelas de arestas
+// ---------------------------------------------------------------------------
+
+void testarIndiceArestas() {
+    verificar(indiceArestas(cuboResolvido(), 0) == 0, "Arestas: resolvido tem indice 0 no grupo 0");
+
+    std::mt19937 rng(10);
+    std::uniform_int_distribution<uint32_t> distIndice(0, NUM_ESTADOS_ARESTAS - 1);
+    bool idaVolta = true;
+    bool estadoValidoOk = true;
+    for (int i = 0; i < 5000; ++i) {
+        const uint32_t n = distIndice(rng);
+        const EstadoArestas e = arestasDoIndice(n);
+        if (indiceArestas(e) != n) {
+            idaVolta = false;
+        }
+        std::array<bool, NUM_ARESTAS> vista{};
+        for (int k = 0; k < ARESTAS_POR_GRUPO; ++k) {
+            if (e.pos[k] >= NUM_ARESTAS || vista[e.pos[k]] || e.ori[k] > 1) {
+                estadoValidoOk = false;
+            } else {
+                vista[e.pos[k]] = true;
+            }
+        }
+    }
+    verificar(idaVolta, "Arestas: indice -> estado -> indice devolve o mesmo numero (5000 aleatorios)");
+    verificar(estadoValidoOk, "Arestas: indice -> estado da 6 posicoes distintas e orientacoes 0/1");
+
+    // Mover só as 6 arestas = mover o cubo inteiro e depois olhar as 6 arestas.
+    std::uniform_int_distribution<int> distMov(0, NUM_MOVIMENTOS - 1);
+    bool movimentoOk = true;
+    bool inversoOk = true;
+    Cubo c = cuboResolvido();
+    for (int i = 0; i < 2000; ++i) {
+        for (int g = 0; g < NUM_GRUPOS_ARESTAS; ++g) {
+            for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+                const EstadoArestas antes = arestasDoCubo(c, g);
+                const EstadoArestas depois = aplicarMovimentoArestas(antes, m);
+                if (depois != arestasDoCubo(aplicarMovimento(c, m), g)) {
+                    movimentoOk = false;
+                }
+                if (aplicarMovimentoArestas(depois, movimentoInverso(m)) != antes) {
+                    inversoOk = false;
+                }
+            }
+        }
+        aplicarMovimentoEm(c, distMov(rng));
+    }
+    verificar(movimentoOk, "Arestas: mover so as 6 arestas = mover o cubo inteiro (2000 x 2 x 18)");
+    verificar(inversoOk, "Arestas: movimento seguido do inverso volta ao mesmo estado");
+}
+
+void testarHeuristicasSimples() {
+    verificar(pecasForaDoLugar(cuboResolvido()) == 0, "Fora do lugar: resolvido tem 0 pecas fora");
+    bool oitoPecas = true;
+    for (int m = 0; m < NUM_MOVIMENTOS; ++m) {
+        if (pecasForaDoLugar(aplicarMovimento(cuboResolvido(), m)) != 8) {
+            oitoPecas = false;
+        }
+    }
+    verificar(oitoPecas, "Fora do lugar: cada um dos 18 movimentos tira exatamente 8 pecas do lugar");
+
+    // h = 0 e "fora do lugar / 8" também são admissíveis: dão a mesma solução
+    // ótima que a força bruta.
+    Heuristica zero;
+    zero.tipo = TipoHeuristica::ZERO;
+    Heuristica fora;
+    fora.tipo = TipoHeuristica::FORA_DO_LUGAR;
+    std::mt19937 rng(100);
+    bool iguais = true;
+    for (int k = 1; k <= 5; ++k) {
+        for (int rep = 0; rep < 3; ++rep) {
+            const Cubo c = aplicarSequencia(cuboResolvido(), embaralhamentoAleatorio(rng, k));
+            const std::size_t gabarito = resolverForcaBruta(c, k).solucao.size();
+            const ResultadoBusca rz = resolverIdaStar(c, zero);
+            const ResultadoBusca rf = resolverIdaStar(c, fora);
+            if (rz.solucao.size() != gabarito || rf.solucao.size() != gabarito ||
+                !aplicarSequencia(c, rz.solucao).estaResolvido() ||
+                !aplicarSequencia(c, rf.solucao).estaResolvido()) {
+                iguais = false;
+            }
+        }
+    }
+    verificar(iguais, "IDA* com h = 0 e com fora/8: mesmo tamanho da forca bruta (k <= 5)");
+}
+
+void testarTabelasArestas(const char* argv0) {
+    TabelaQuinas quinas;
+    std::array<TabelaArestas, NUM_GRUPOS_ARESTAS> arestas;
+    std::string erro;
+    if (!quinas.carregar(caminhoPadraoTabelaQuinas(argv0), erro) ||
+        !arestas[0].carregar(caminhoPadraoTabelaArestas(0, argv0), erro) ||
+        !arestas[1].carregar(caminhoPadraoTabelaArestas(1, argv0), erro)) {
+        std::cout << "[PULADO] Tabelas de arestas: " << erro << "\n";
+        return;
+    }
+
+    verificar(arestas[0].distancia(indiceArestas(cuboResolvido(), 0)) == 0 &&
+                  arestas[1].distancia(indiceArestas(cuboResolvido(), 1)) == 0,
+              "Tabelas de arestas: resolvido tem distancia 0 nos dois grupos");
+
+    // Consistente: um movimento muda cada tabela em no máximo 1.
+    std::mt19937 rng(1010);
+    std::uniform_int_distribution<int> distMov(0, NUM_MOVIMENTOS - 1);
+    bool consistente = true;
+    Cubo c = cuboResolvido();
+    for (int i = 0; i < 3000; ++i) {
+        const Cubo prox = aplicarMovimento(c, distMov(rng));
+        for (int g = 0; g < NUM_GRUPOS_ARESTAS; ++g) {
+            const int a = arestas[g].distancia(indiceArestas(c, g));
+            const int b = arestas[g].distancia(indiceArestas(prox, g));
+            if (a - b > 1 || b - a > 1) {
+                consistente = false;
+            }
+        }
+        c = prox;
+    }
+    verificar(consistente, "Tabelas de arestas: um movimento muda a distancia em no maximo 1");
+
+    Heuristica completa;
+    completa.tipo = TipoHeuristica::QUINAS_E_ARESTAS;
+    completa.quinas = &quinas;
+    completa.arestas = {&arestas[0], &arestas[1]};
+
+    // Admissível e ótima: mesma solução (em tamanho) que só com as quinas.
+    bool admissivel = true;
+    bool mesmoTamanho = true;
+    bool menosNos = true;
+    for (int k = 1; k <= 10; ++k) {
+        for (int rep = 0; rep < 4; ++rep) {
+            const Cubo cubo = aplicarSequencia(cuboResolvido(), embaralhamentoAleatorio(rng, k));
+            if (completa(cubo) > k) {
+                admissivel = false;
+            }
+            const ResultadoBusca rq = resolverIdaStar(cubo, quinas);
+            const ResultadoBusca rc = resolverIdaStar(cubo, completa);
+            if (rq.solucao.size() != rc.solucao.size() ||
+                !aplicarSequencia(cubo, rc.solucao).estaResolvido()) {
+                mesmoTamanho = false;
+            }
+            if (rc.nos > rq.nos) {
+                menosNos = false;
+            }
+        }
+    }
+    verificar(admissivel, "Heuristica completa nunca passa do numero de movimentos aplicados");
+    verificar(mesmoTamanho, "IDA* com max(quinas, arestas): mesmo tamanho que so com quinas (k <= 10)");
+    verificar(menosNos, "IDA* com max(quinas, arestas) nunca visita mais nos que so com quinas");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -593,6 +746,9 @@ int main(int argc, char** argv) {
     testarPoda();
     testarForcaBruta();
     testarIdaStar(argv[0]);
+    testarIndiceArestas();
+    testarHeuristicasSimples();
+    testarTabelasArestas(argv[0]);
     if (completo) {
         testarIndiceCompleto();
         testarDistribuicaoPdb(argv[0]);
