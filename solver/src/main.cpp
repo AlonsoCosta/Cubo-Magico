@@ -1,8 +1,10 @@
 #include "cubo.hpp"
+#include "heuristica.hpp"
 #include "ida_star.hpp"
 #include "movimentos.hpp"
 #include "pdb.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <iostream>
@@ -14,6 +16,17 @@
 //   linha 2: nos=<inteiro> tempo=<segundos> profundidade=<inteiro>
 // Com --debug, as informações extras vão para stderr, para não quebrar o
 // formato de stdout.
+//
+// Uso: ./solver [--debug] [--heuristica=H] "<embaralhamento>"
+//   IDA* (#5): menor solução possível. Precisa de data/quinas.bin.
+//
+// Heurística (#10):
+//   (padrão)  completa se data/arestas_0.bin e arestas_1.bin existirem,
+//             senão quinas (assim o solver funciona mesmo sem make pdb-arestas)
+//   completa  max(quinas, arestas 0, arestas 1); erro se faltar alguma tabela
+//   quinas    só a tabela das quinas
+//   fora      ceil(peças fora do lugar / 8)
+//   zero      h = 0 (busca cega)
 
 namespace {
 
@@ -23,14 +36,8 @@ std::string formatarSegundos(double segundos) {
     return buffer;
 }
 
-void imprimirDepuracao(const Cubo& cubo, const TabelaQuinas& pdb, const std::string& caminhoPdb,
-                       double segundosCarga, const ResultadoBusca& resultado) {
-    std::cerr << "--- depuracao ---\n";
-    imprimirEstado(cubo, std::cerr);
-    std::cerr << "PDB: " << caminhoPdb << " (carregada em " << formatarSegundos(segundosCarga)
-              << " s)\n";
-    std::cerr << "Heuristica inicial (quinas): " << static_cast<int>(pdb.distancia(cubo)) << "\n";
-    std::cerr << "Iteracoes do IDA*:\n";
+void imprimirIteracoes(const char* nome, const ResultadoBusca& resultado) {
+    std::cerr << nome << ":\n";
     for (std::size_t i = 0; i < resultado.limites.size(); ++i) {
         std::cerr << "  limite=" << resultado.limites[i] << " nos=" << resultado.nosPorIteracao[i]
                   << "\n";
@@ -41,20 +48,55 @@ void imprimirDepuracao(const Cubo& cubo, const TabelaQuinas& pdb, const std::str
     }
 }
 
+int uso(const char* programa) {
+    std::cerr << "Uso: " << programa
+              << " [--debug] [--heuristica=completa|quinas|fora|zero]"
+                 " \"<embaralhamento>\"\n";
+    return 1;
+}
+
+bool lerHeuristica(const std::string& nome, TipoHeuristica& tipo) {
+    for (TipoHeuristica t : {TipoHeuristica::ZERO, TipoHeuristica::FORA_DO_LUGAR,
+                             TipoHeuristica::QUINAS, TipoHeuristica::QUINAS_E_ARESTAS}) {
+        if (nome == nomeHeuristica(t)) {
+            tipo = t;
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
     std::string entrada;
+    bool temEntrada = false;
     bool debug = false;
+    bool heuristicaEscolhida = false;
+    TipoHeuristica tipoHeuristica = TipoHeuristica::QUINAS_E_ARESTAS;
 
-    if (argc == 2) {
-        entrada = argv[1];
-    } else if (argc == 3 && std::string(argv[1]) == "--debug") {
-        entrada = argv[2];
-        debug = true;
-    } else {
-        std::cerr << "Uso: " << argv[0] << " [--debug] \"<embaralhamento>\"\n";
-        return 1;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--debug") {
+            debug = true;
+        } else if (arg.rfind("--heuristica=", 0) == 0) {
+            if (!lerHeuristica(arg.substr(13), tipoHeuristica)) {
+                std::cerr << "Erro: heuristica invalida \"" << arg.substr(13) << "\".\n";
+                return uso(argv[0]);
+            }
+            heuristicaEscolhida = true;
+        } else if (arg.rfind("--", 0) == 0) {
+            std::cerr << "Erro: opcao invalida \"" << arg << "\".\n";
+            return uso(argv[0]);
+        } else if (!temEntrada) {
+            entrada = arg;
+            temEntrada = true;
+        } else {
+            return uso(argv[0]);
+        }
+    }
+    if (!temEntrada) {
+        return uso(argv[0]);
     }
 
     std::vector<int> movimentos;
@@ -63,27 +105,58 @@ int main(int argc, char* argv[]) {
         std::cerr << "Erro: " << erro << "\n";
         return 1;
     }
+    const Cubo cubo = aplicarSequencia(cuboResolvido(), movimentos);
 
+    // Carrega só as tabelas que a heurística usa. A das quinas é exigida
+    // (CONTRATO.md, código 2) por quinas e completa; as de arestas, só
+    // quando a heurística completa foi pedida explicitamente.
     const auto inicioCarga = std::chrono::steady_clock::now();
-    const std::string caminhoPdb = caminhoPadraoTabelaQuinas(argv[0]);
-    TabelaQuinas pdb;
-    if (!pdb.carregar(caminhoPdb, erro)) {
+    const bool usaQuinas = tipoHeuristica == TipoHeuristica::QUINAS ||
+                           tipoHeuristica == TipoHeuristica::QUINAS_E_ARESTAS;
+    TabelaQuinas quinas;
+    std::array<TabelaArestas, NUM_GRUPOS_ARESTAS> arestas;
+    if (usaQuinas && !quinas.carregar(caminhoPadraoTabelaQuinas(argv[0]), erro)) {
         std::cerr << erro << "\n";
         return CODIGO_ERRO_PDB;
+    }
+    std::string avisoArestas;
+    if (tipoHeuristica == TipoHeuristica::QUINAS_E_ARESTAS) {
+        for (int g = 0; g < NUM_GRUPOS_ARESTAS; ++g) {
+            if (!arestas[g].carregar(caminhoPadraoTabelaArestas(g, argv[0]), erro)) {
+                if (heuristicaEscolhida) {
+                    std::cerr << erro << "\n";
+                    return CODIGO_ERRO_PDB;
+                }
+                avisoArestas = erro;
+                tipoHeuristica = TipoHeuristica::QUINAS;
+                break;
+            }
+        }
     }
     const double segundosCarga =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - inicioCarga).count();
 
-    const Cubo cubo = aplicarSequencia(cuboResolvido(), movimentos);
-    const ResultadoBusca resultado = resolverIdaStar(cubo, pdb);
-    if (!resultado.encontrou) {
-        std::cerr << "Erro interno: nenhuma solucao com ate " << PROFUNDIDADE_MAXIMA
-                  << " movimentos.\n";
-        return 3;
+    Heuristica heuristica;
+    heuristica.tipo = tipoHeuristica;
+    heuristica.quinas = &quinas;
+    heuristica.arestas = {&arestas[0], &arestas[1]};
+
+    const ResultadoBusca resultado = resolverIdaStar(cubo, heuristica);
+    if (debug) {
+        std::cerr << "--- depuracao (IDA*) ---\n";
+        imprimirEstado(cubo, std::cerr);
+        std::cerr << "Heuristica: " << nomeHeuristica(tipoHeuristica) << " (tabelas carregadas em "
+                  << formatarSegundos(segundosCarga) << " s)\n";
+        if (!avisoArestas.empty()) {
+            std::cerr << "Sem as tabelas de arestas, usando so as quinas. " << avisoArestas << "\n";
+        }
+        std::cerr << "Heuristica inicial: " << heuristica(cubo) << "\n";
+        imprimirIteracoes("Iteracoes do IDA*", resultado);
     }
 
-    if (debug) {
-        imprimirDepuracao(cubo, pdb, caminhoPdb, segundosCarga, resultado);
+    if (!resultado.encontrou) {
+        std::cerr << "Erro interno: nenhuma solucao encontrada.\n";
+        return 3;
     }
 
     std::cout << sequenciaParaTexto(resultado.solucao) << "\n"

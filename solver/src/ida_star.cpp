@@ -52,7 +52,7 @@ constexpr int INFINITO = 1000;  // maior que qualquer f possível
 // Dentro da recursão não há new, std::vector crescendo nem std::string: só
 // variáveis locais na pilha e escrita neste array de tamanho fixo.
 struct BuscaIdaStar {
-    const TabelaQuinas& tabela;
+    const Heuristica& heuristica;
     OpcoesBusca opcoes;
     int limite = 0;
     uint64_t nos = 0;
@@ -62,13 +62,13 @@ struct BuscaIdaStar {
     // estado com g <= limite <= PROFUNDIDADE_MAXIMA, g vai de 0 a 20: 21 casas.
     std::array<uint8_t, PROFUNDIDADE_MAXIMA + 1> caminho{};
 
-    BuscaIdaStar(const TabelaQuinas& t, const OpcoesBusca& o) : tabela(t), opcoes(o) {}
+    BuscaIdaStar(const Heuristica& h, const OpcoesBusca& o) : heuristica(h), opcoes(o) {}
 
     // Devolve ENCONTROU ou o menor f > limite visto abaixo deste estado.
     int dfs(Cubo& cubo, int g, int anterior) {
         ++nos;
 
-        const int h = tabela.distancia(cubo);
+        const int h = heuristica(cubo);
         const int f = g + h;
 
         // 1º) Corte pelo limite. Vem ANTES do teste de resolvido por dois
@@ -77,16 +77,18 @@ struct BuscaIdaStar {
         //    admissível: nunca aceitamos solução maior que o limite. (Com a
         //    tabela das quinas a ordem inversa também acertaria, porque todo
         //    giro mexe em quinas e um estado a 1 movimento do resolvido sempre
-        //    tem h >= 1; mas isso é sorte desta heurística, não do algoritmo.)
+        //    tem h >= 1; mas isso é sorte desta heurística, não do algoritmo.
+        //    Com h = 0, por exemplo, a ordem inversa aceitaria soluções longas.)
         //  - a maioria dos nós são folhas cortadas aqui, que assim nem chegam
         //    a comparar as peças.
         if (f > limite) {
             return f;
         }
 
-        // 2º) Resolvido? h == 0 só diz que as quinas estão resolvidas, então
-        // ainda é preciso olhar as arestas. O h == 0 na frente evita chamar
-        // estaResolvido() em quase todos os nós.
+        // 2º) Resolvido? Toda heurística admissível vale 0 no resolvido, então
+        // h == 0 é necessário (mas não suficiente: com a tabela das quinas,
+        // h == 0 só diz que as quinas estão no lugar). O h == 0 na frente evita
+        // chamar estaResolvido() em quase todos os nós.
         if (h == 0 && cubo.estaResolvido()) {
             tamanhoSolucao = g;
             return ENCONTROU;
@@ -186,13 +188,21 @@ bool movimentoPermitido(int anterior, int movimento) {
 
 ResultadoBusca resolverIdaStar(const Cubo& cubo, const TabelaQuinas& tabela,
                                const OpcoesBusca& opcoes) {
+    Heuristica heuristica;
+    heuristica.tipo = TipoHeuristica::QUINAS;
+    heuristica.quinas = &tabela;
+    return resolverIdaStar(cubo, heuristica, opcoes);
+}
+
+ResultadoBusca resolverIdaStar(const Cubo& cubo, const Heuristica& heuristica,
+                               const OpcoesBusca& opcoes) {
     const auto inicio = std::chrono::steady_clock::now();
 
     ResultadoBusca resultado;
-    BuscaIdaStar busca(tabela, opcoes);
+    BuscaIdaStar busca(heuristica, opcoes);
     Cubo atual = cubo;  // no modo "desfazer", a DFS altera e restaura este cubo
 
-    busca.limite = tabela.distancia(atual);
+    busca.limite = heuristica(atual);
     while (busca.limite <= PROFUNDIDADE_MAXIMA) {
         const uint64_t nosAntes = busca.nos;
         const int retorno = busca.dfs(atual, 0, -1);

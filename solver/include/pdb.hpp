@@ -1,6 +1,7 @@
 #ifndef PDB_HPP
 #define PDB_HPP
 
+#include "arestas.hpp"
 #include "cubo.hpp"
 #include "indice.hpp"
 
@@ -41,10 +42,28 @@ private:
     std::vector<uint8_t> dados_;
 };
 
+// Pattern database de 6 arestas (#10), gerada por `make pdb-arestas`.
+// tabela[indiceArestas(cubo, grupo)] = mínimo de movimentos para levar só
+// essas 6 arestas ao lugar. Também é admissível.
+class TabelaArestas {
+public:
+    bool carregar(const std::string& caminho, std::string& erro);
+
+    bool carregada() const { return dados_.size() == NUM_ESTADOS_ARESTAS; }
+
+    uint8_t distancia(uint32_t indice) const { return dados_[indice]; }
+
+private:
+    std::vector<uint8_t> dados_;
+};
+
 // Caminho de data/quinas.bin calculado a partir da pasta do executável
 // (<pasta do binário>/../data/quinas.bin), e não da pasta atual. Assim o
 // ./solver encontra a tabela mesmo quando o Python o chama de outra pasta.
 // `argv0` só é usado como alternativa se /proc/self/exe não estiver disponível.
 std::string caminhoPadraoTabelaQuinas(const char* argv0 = nullptr);
+
+// O mesmo para data/arestas_0.bin e data/arestas_1.bin (grupo 0 ou 1).
+std::string caminhoPadraoTabelaArestas(int grupo, const char* argv0 = nullptr);
 
 #endif  // PDB_HPP
